@@ -19,6 +19,7 @@ Run all commands from the repository root (npm workspaces):
 npm install
 cp .env.example .env   # set DATABASE_URL, GITHUB_TOKEN, Better Auth, and GitHub OAuth vars
 npm run db:migrate     # apply SQL migrations in apps/api/migrations/
+npm run db:rescore     # recompute outdated scores from stored PRs (after scoring changes)
 npm run dev            # starts apps/web on http://localhost:5173
 npm run dev:api        # starts apps/api on http://localhost:3000
 npm run build          # builds @oswos/shared, @oswos/api, @oswos/worker, and @oswos/web
@@ -38,6 +39,35 @@ Scans read public pull requests for whichever username is typed in, using one se
 
 One username can be scanned `SCAN_DAILY_LIMIT` times per 24 hours, and one IP address can request
 `SCAN_IP_HOURLY_LIMIT` scans per hour. Set `TRUST_PROXY=true` when the API sits behind a reverse proxy.
+
+## Scoring
+
+The worker scores the 30 most recent PRs a user opened in repositories they don't own
+(`apps/worker/src/scorer*.ts`). Five parts add up to the score:
+
+| Part             | Points | Based on                                                                                                                             |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Merge rate       | 35     | PRs merged by someone else, against PRs closed unmerged. Open PRs older than 30 days count as half a rejection.                      |
+| Reach & volume   | 20     | Repositories with a merged PR, weighted by stars, and the amount of merged work.                                                     |
+| Code substance   | 20     | Lines changed, leaving out lockfiles and generated or vendored files. Small PRs count for less.                                      |
+| PR hygiene       | 15     | Description length once template text is removed, linked issues, and titles other than GitHub's defaults such as "Update README.md". |
+| Review reception | 10     | Each PR's outcome from human reviewers' final decisions. Bot reviews are ignored.                                                    |
+
+Drafts are not judged, and PRs the author merged themselves don't count toward merge rate or reach. Small
+samples are pulled toward a neutral value, so one perfect PR doesn't earn full marks.
+
+Some patterns cap the score at the top of the tier they describe:
+
+- Mostly tiny or docs-only PRs: Commit Farmer, 80.
+- Many PRs to many different owners within 48 hours, mostly unmerged: Professional Slop Master, 60.
+- Descriptions that credit an AI tool on PRs that were mostly not merged: Professional Slop Master, 60.
+
+A profile is ranked and shown on the Wall once at least 3 of its PRs were merged by someone else, closed,
+or left open for over 30 days.
+
+When the rules change, bump `SCORING_VERSION` in `packages/shared/src/index.ts` and run
+`npm run db:rescore`. It recomputes each profile's latest score from the PRs already stored, without
+calling GitHub.
 
 ## GitHub OAuth Setup
 

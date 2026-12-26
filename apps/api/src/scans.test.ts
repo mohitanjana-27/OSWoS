@@ -41,6 +41,7 @@ it(
       '0005_scan_processing.sql',
       '0006_scan_scores.sql',
       '0007_profiles.sql',
+      '0008_scoring_v2.sql',
     ]) {
       const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)

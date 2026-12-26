@@ -60,11 +60,19 @@ const review = {
 
 const pr = {
   githubId: 'pr-8',
-  repository: { nameWithOwner: 'upstream/project', owner: { id: 'upstream-id' } },
+  repository: { nameWithOwner: 'upstream/project', stargazerCount: 1200, owner: { id: 'upstream-id' } },
+  author: { login: 'octo-cat' },
   number: 8,
   title: 'Fix local setup',
   url: 'https://github.com/upstream/project/pull/8',
   state: 'MERGED',
+  isDraft: false,
+  authorAssociation: 'CONTRIBUTOR',
+  mergedBy: { login: 'maintainer' },
+  closingIssuesReferences: { totalCount: 1 },
+  files: {
+    nodes: [{ path: 'docs/setup.md', additions: 7, deletions: 2 }, null, { path: 'bad', additions: -1 }],
+  },
   description: 'Updates the **setup** docs.',
   additions: 7,
   deletions: 2,
@@ -83,6 +91,21 @@ const pr = {
   },
 }
 
+/** The PR as the fetcher returns it, with the scoring fields flattened. */
+function mapped<
+  T extends Pick<typeof pr, 'repository' | 'author' | 'mergedBy' | 'closingIssuesReferences' | 'files'>,
+>({ repository, author, mergedBy, closingIssuesReferences, files, ...rest }: T) {
+  return {
+    ...rest,
+    repository: repository.nameWithOwner,
+    authorLogin: author.login,
+    mergedByLogin: mergedBy.login,
+    repositoryStars: repository.stargazerCount,
+    closingIssueCount: closingIssuesReferences.totalCount,
+    files: [files.nodes[0]],
+  }
+}
+
 it('reads one page as the token owner and maps PRs, reviews, and both types of comments', async () => {
   const ownPr = {
     ...pr,
@@ -98,6 +121,18 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
     mergedAt: null,
     reviews: null,
     comments: { nodes: [], pageInfo: lastPage },
+  }
+  // GitHub can leave signal fields out or null. They map to null instead of failing the scan.
+  const sparsePr = {
+    ...olderPr,
+    githubId: 'pr-6',
+    repository: { nameWithOwner: 'upstream/project', owner: { id: 'upstream-id' } },
+    author: null,
+    isDraft: 'yes',
+    authorAssociation: undefined,
+    mergedBy: null,
+    closingIssuesReferences: null,
+    files: null,
   }
   const pageInfo = { hasNextPage: true, endCursor: 'more-prs' }
   let calls = 0
@@ -116,22 +151,53 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
     )
     assert.match(query, /owner\s*\{\s*id\s*\}/)
     assert.match(query, /description: body/)
+    for (const field of [
+      /stargazerCount/,
+      /isDraft/,
+      /authorAssociation/,
+      /mergedBy \{ login \}/,
+      /closingIssuesReferences\(first: 1\) \{ totalCount \}/,
+      /files\(first: 100\) \{ nodes \{ path additions deletions \} \}/,
+      /author \{ login __typename \}/,
+    ]) {
+      assert.match(query, field)
+    }
     return Response.json({
       data: {
-        viewer: { id: 'viewer-id', pullRequests: { nodes: [ownPr, pr, null, olderPr], pageInfo } },
+        viewer: {
+          id: 'viewer-id',
+          pullRequests: { nodes: [ownPr, pr, null, olderPr, sparsePr], pageInfo },
+        },
       },
     })
   })
 
   const result = await fetchPullRequestPage(testToken, options)
   assert.equal(calls, 1)
+  const { author, mergedBy, closingIssuesReferences, files, isDraft, authorAssociation, ...sparseFields } =
+    sparsePr
   assert.deepEqual(result, {
     pullRequests: [
-      { ...pr, repository: 'upstream/project' },
-      { ...olderPr, repository: 'upstream/project' },
+      mapped(pr),
+      mapped(olderPr),
+      {
+        ...sparseFields,
+        repository: 'upstream/project',
+        isDraft: null,
+        authorLogin: null,
+        mergedByLogin: null,
+        authorAssociation: null,
+        repositoryStars: null,
+        closingIssueCount: null,
+        files: null,
+      },
     ],
     pageInfo,
   })
+  assert.deepEqual(
+    [author, mergedBy, closingIssuesReferences, files, isDraft, authorAssociation],
+    [null, null, null, null, 'yes', undefined],
+  )
 })
 
 it('scans a named profile by login instead of the token owner', async () => {

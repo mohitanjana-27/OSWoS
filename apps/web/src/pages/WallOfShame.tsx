@@ -39,7 +39,9 @@ export default function WallOfShame() {
       <h1 className="font-pixel text-2xl leading-normal sm:text-3xl">
         The <span className="text-neon">Wall</span>
       </h1>
-      <p className="mt-4 mb-10 text-lg">Lowest scores first.</p>
+      <p className="mt-4 mb-10 text-lg">
+        Lowest scores first. Profiles with too few judged PRs are left off.
+      </p>
       {state.status === 'loading' && (
         <p role="status" className="blink text-sm">
           Loading leaderboard…

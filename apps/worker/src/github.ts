@@ -1,13 +1,15 @@
 import { createGitHubRequest, type GitHubClientOptions, type GitHubRequest } from './github-request.js'
 
-const MAX_PULL_REQUESTS = 30
+export const MAX_PULL_REQUESTS = 30
+/** GitHub's largest page. The scorer reads the file list to skip lockfiles and generated code. */
+const MAX_FILES = 100
 
 const pageInfoFields = 'pageInfo { hasNextPage endCursor }'
 const commentFields = 'id author { login } body createdAt url'
 const inlineCommentFields = `${commentFields} path line`
 const reviewFields = `
   id
-  author { login }
+  author { login __typename }
   body
   state
   submittedAt
@@ -25,11 +27,15 @@ const viewerPullRequestsQuery = `
         ${pageInfoFields}
         nodes {
           githubId: id
-          repository { nameWithOwner owner { id } }
+          repository { nameWithOwner stargazerCount owner { id } }
+          author { login }
           number
           title
           url
           state
+          isDraft
+          authorAssociation
+          mergedBy { login }
           description: body
           additions
           deletions
@@ -38,6 +44,8 @@ const viewerPullRequestsQuery = `
           updatedAt
           closedAt
           mergedAt
+          closingIssuesReferences(first: 1) { totalCount }
+          files(first: ${MAX_FILES}) { nodes { path additions deletions } }
           reviews(first: 5) {
             ${pageInfoFields}
             nodes { ${reviewFields} }
@@ -129,11 +137,18 @@ interface ReviewComment extends Comment {
 
 interface Review {
   id: string
-  author: { login: string } | null
+  /** `__typename` is "Bot" for apps such as Copilot or Dependabot. */
+  author: { login: string; __typename?: string } | null
   body: string
   state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'
   submittedAt: string | null
   comments: Connection<ReviewComment>
+}
+
+export interface ChangedFile {
+  path: string
+  additions: number
+  deletions: number
 }
 
 export interface GitHubPullRequest {
@@ -151,12 +166,37 @@ export interface GitHubPullRequest {
   updatedAt: string
   closedAt: string | null
   mergedAt: string | null
+  // Scoring signals. Null when GitHub leaves a field out.
+  isDraft: boolean | null
+  authorLogin: string | null
+  mergedByLogin: string | null
+  /** The author's relationship to the repository, such as CONTRIBUTOR or MEMBER. */
+  authorAssociation: string | null
+  repositoryStars: number | null
+  closingIssueCount: number | null
+  /** The first 100 changed files. */
+  files: ChangedFile[] | null
   reviews: Connection<Review> | null
   comments: Connection<Comment>
 }
 
-type PullRequestNode = Omit<GitHubPullRequest, 'repository'> & {
-  repository: { nameWithOwner: string; owner: { id: string } }
+type SignalField =
+  | 'isDraft'
+  | 'authorLogin'
+  | 'mergedByLogin'
+  | 'authorAssociation'
+  | 'repositoryStars'
+  | 'closingIssueCount'
+  | 'files'
+
+type PullRequestNode = Omit<GitHubPullRequest, 'repository' | SignalField> & {
+  repository: { nameWithOwner: string; stargazerCount?: unknown; owner: { id: string } }
+  isDraft?: unknown
+  author?: { login?: unknown } | null
+  mergedBy?: { login?: unknown } | null
+  authorAssociation?: unknown
+  closingIssuesReferences?: { totalCount?: unknown } | null
+  files?: { nodes?: unknown } | null
 }
 
 export interface GitHubPullRequestPage {
@@ -176,6 +216,48 @@ function validConnection<T>(connection: Connection<T> | null | undefined): conne
     typeof connection.pageInfo?.hasNextPage === 'boolean' &&
     (connection.pageInfo.endCursor === null || typeof connection.pageInfo.endCursor === 'string')
   )
+}
+
+const stringOrNull = (value: unknown) => (typeof value === 'string' ? value : null)
+const countOrNull = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+
+function changedFiles(value: unknown): ChangedFile[] | null {
+  if (!Array.isArray(value)) return null
+  const files: ChangedFile[] = []
+  for (const file of value as { path?: unknown; additions?: unknown; deletions?: unknown }[]) {
+    const additions = countOrNull(file?.additions)
+    const deletions = countOrNull(file?.deletions)
+    if (typeof file?.path === 'string' && additions !== null && deletions !== null) {
+      files.push({ path: file.path, additions, deletions })
+    }
+  }
+  return files
+}
+
+/** Flattens the scoring fields. A missing or malformed field becomes null instead of failing the scan. */
+function toPullRequest(node: PullRequestNode): GitHubPullRequest {
+  const {
+    repository,
+    isDraft,
+    author,
+    mergedBy,
+    authorAssociation,
+    closingIssuesReferences,
+    files,
+    ...pullRequest
+  } = node
+  return {
+    ...pullRequest,
+    repository: repository.nameWithOwner,
+    isDraft: typeof isDraft === 'boolean' ? isDraft : null,
+    authorLogin: stringOrNull(author?.login),
+    mergedByLogin: stringOrNull(mergedBy?.login),
+    authorAssociation: stringOrNull(authorAssociation),
+    repositoryStars: countOrNull(repository.stargazerCount),
+    closingIssueCount: countOrNull(closingIssuesReferences?.totalCount),
+    files: changedFiles(files?.nodes),
+  }
 }
 
 function nextCursor(pageInfo: PageInfo, seen: Set<string>): string | null {
@@ -202,12 +284,12 @@ async function readPullRequestPage(
   for (const node of connection.nodes ?? []) {
     if (node === null) continue
 
-    const { repository, ...pullRequest } = node
+    const { repository } = node
     if (typeof repository?.owner?.id !== 'string' || typeof repository.nameWithOwner !== 'string') {
       throw new Error('GitHub GraphQL response is missing repository ownership data')
     }
     if (repository.owner.id !== viewer.id) {
-      pullRequests.push({ ...pullRequest, repository: repository.nameWithOwner })
+      pullRequests.push(toPullRequest(node))
     }
   }
 

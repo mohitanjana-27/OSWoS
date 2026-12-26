@@ -15,6 +15,7 @@ import { createApp, type AppDeps } from './app.js'
 import { createAuthOptions, GITHUB_OAUTH_SCOPES } from './auth.js'
 import type { Env } from './env.js'
 import { getLeaderboard } from './leaderboard.js'
+import { createResultService } from './results.js'
 
 const databaseUrl = process.env.DATABASE_URL
 
@@ -257,6 +258,7 @@ describe('Score result endpoints', () => {
     tier: tierForScore(84),
     roast: 'Annoyingly competent.',
     scoredAt: '2026-12-25T10:00:00.000Z',
+    ranked: true,
     metrics: {
       prCount: 10,
       mergedCount: 8,
@@ -363,6 +365,7 @@ describe('GET /api/wall', () => {
         '0004_pull_requests.sql',
         '0006_scan_scores.sql',
         '0007_profiles.sql',
+        '0008_scoring_v2.sql',
       ]) {
         const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
         await pool.query(sql)
@@ -456,6 +459,43 @@ describe('GET /api/wall', () => {
         ]) {
           assert.equal(json.includes(value), false)
         }
+      })
+
+      await t.test('hides profiles whose latest score is unranked and keeps stored tiers', async () => {
+        await pool.query(
+          `INSERT INTO profiles (id, github_username) VALUES ('private-id-5', 'thin'), ('private-id-6', 'legacy')`,
+        )
+        await pool.query(`WITH fixtures (id, user_id, scored_at, score, tier_id, ranked) AS (
+          VALUES
+            ('00000000-0000-0000-0000-000000000007'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-01 00:00:00+00', 30, 'tutorial-hell', true),
+            ('00000000-0000-0000-0000-000000000008'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-02 00:00:00+00', 50, 'slop-master', false),
+            -- Stored when 62 still fell in the Slop Master range.
+            ('00000000-0000-0000-0000-000000000009'::uuid, 'private-id-6', TIMESTAMPTZ '2026-01-01 00:00:00+00', 62, 'slop-master', true)
+        ), completed_scans AS (
+          INSERT INTO scans (id, user_id, status, created_at, finished_at, dispatch_expires_at)
+          SELECT id, user_id, 'done', scored_at, scored_at, NULL FROM fixtures
+          RETURNING id
+        )
+        INSERT INTO scan_scores (
+          scan_id, user_id, score, tier_id, roast, pr_count, metrics, created_at, scoring_version, ranked
+        )
+        SELECT id, user_id, score, tier_id, 'Fixture verdict', 3, '{}'::jsonb, scored_at, 2, ranked
+        FROM fixtures JOIN completed_scans USING (id)`)
+
+        const { entries } = await readWall()
+        // The older ranked score must not stand in for the newer unranked one.
+        assert.deepEqual(
+          entries.map(({ profile }) => profile.username),
+          ['alpha', 'zulu', 'legacy', 'rescanned'],
+        )
+        assert.equal(entries.find(({ profile }) => profile.username === 'legacy')?.tier.id, 'slop-master')
+
+        const results = createResultService(pool)
+        const thin = await results.findLatestByGitHubUsername('THIN')
+        assert.equal(thin?.score, 50)
+        assert.equal(thin?.ranked, false)
+        assert.equal((await results.findLatestByGitHubUsername('legacy'))?.tier.id, 'slop-master')
+        assert.equal((await results.findLatestByUserId('private-id-2'))?.ranked, true)
       })
 
       await t.test('applies smaller limits and caps the default and oversized limits at 100', async () => {

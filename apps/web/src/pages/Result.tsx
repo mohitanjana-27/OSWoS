@@ -58,7 +58,14 @@ export default function Result() {
       {!valid ? (
         <p className="text-shame">Unknown platform. Only GitHub and LinkedIn are supported.</p>
       ) : current.status === 'ready' ? (
-        <ScoreCard result={current.result} />
+        <>
+          {platform === 'linkedin' && (
+            <p className="text-sm text-shame">
+              Demo only: LinkedIn scores are random, not based on real data.
+            </p>
+          )}
+          <ScoreCard result={current.result} />
+        </>
       ) : current.status === 'not-found' ? (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <p>No completed scan found for @{username} yet.</p>

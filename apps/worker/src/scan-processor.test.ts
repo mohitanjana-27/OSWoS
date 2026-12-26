@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { it } from 'node:test'
+import { SCORING_VERSION } from '@oswos/shared'
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
 import pg from 'pg'
 import { fetchRecentPullRequests } from './github.js'
 import { createGitHubTokenLoader } from './github-token.js'
-import { createScanProcessor, markScanJobFailed } from './scan-processor.js'
+import { createScanProcessor, markScanJobFailed, rescoreLatestScans } from './scan-processor.js'
 
 const databaseUrl = process.env.DATABASE_URL
 const token = 'mock-worker-oauth-token'
@@ -63,6 +64,7 @@ it(
       '0005_scan_processing.sql',
       '0006_scan_scores.sql',
       '0007_profiles.sql',
+      '0008_scoring_v2.sql',
     ]) {
       const sql = await readFile(new URL(`../../api/migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -138,14 +140,109 @@ it(
       assert.deepEqual(rows, [
         { user_id: actor, github_id: pr.githubId, title: 'Updated title', reviews: [], comments: [] },
       ])
-      const { rows: scores } = await pool.query<{ scan_id: string; score: number; pr_count: number }>(
-        'SELECT scan_id, score, pr_count FROM scan_scores WHERE scan_id = $1',
-        [job.scanId],
-      )
+      const { rows: scores } = await pool.query<{
+        scan_id: string
+        score: number
+        pr_count: number
+        scoring_version: number
+        ranked: boolean
+      }>('SELECT scan_id, score, pr_count, scoring_version, ranked FROM scan_scores WHERE scan_id = $1', [
+        job.scanId,
+      ])
       assert.equal(scores.length, 1)
       assert.equal(scores[0].pr_count, 1)
       assert.ok(scores[0].score >= 0 && scores[0].score <= 100)
+      assert.equal(scores[0].scoring_version, SCORING_VERSION)
+      // One open PR is not enough evidence to rank the profile.
+      assert.equal(scores[0].ranked, false)
       assert.equal(calls, 2)
+    })
+
+    await t.test('stores scoring signals and re-scores only the latest outdated score', async () => {
+      const job = await reserve()
+      const processor = createScanProcessor(pool, getToken, (accessToken, options) =>
+        fetchRecentPullRequests(accessToken, {
+          ...options,
+          request: async () =>
+            githubResponse([
+              {
+                ...pr,
+                // Later steps expect the title from the first step.
+                title: 'Updated title',
+                author: { login: 'worker-test-user' },
+                isDraft: false,
+                mergedBy: null,
+                authorAssociation: 'CONTRIBUTOR',
+                repository: { ...pr.repository, stargazerCount: 42 },
+                closingIssuesReferences: { totalCount: 1 },
+                files: { nodes: [{ path: 'docs/setup.md', additions: 2, deletions: 1 }] },
+              },
+            ]),
+        }),
+      )
+      assert.equal(await processor(job), 'done')
+      const {
+        rows: [stored],
+      } = await pool.query(
+        `SELECT is_draft, author_login, merged_by_login, author_association, repository_stars,
+           closing_issue_count, files
+         FROM pull_requests WHERE user_id = $1 AND github_id = $2`,
+        [actor, pr.githubId],
+      )
+      assert.deepEqual(stored, {
+        is_draft: false,
+        author_login: 'worker-test-user',
+        merged_by_login: null,
+        author_association: 'CONTRIBUTOR',
+        repository_stars: 42,
+        closing_issue_count: 1,
+        files: [{ path: 'docs/setup.md', additions: 2, deletions: 1 }],
+      })
+
+      const { rows: before } = await pool.query<{
+        scan_id: string
+        score: number
+        roast: string
+        metrics: unknown
+      }>(
+        `SELECT scan_id, score, roast, metrics FROM scan_scores
+         WHERE user_id = $1 ORDER BY created_at DESC, scan_id DESC`,
+        [actor],
+      )
+      assert.equal(before[0].scan_id, job.scanId)
+      await pool.query(
+        `UPDATE scan_scores SET scoring_version = 1, score = 99, roast = 'Old verdict', ranked = true
+         WHERE user_id = $1`,
+        [actor],
+      )
+
+      assert.deepEqual(await rescoreLatestScans(pool), { outdated: 1, updated: 1 })
+      const { rows: after } = await pool.query<{
+        scan_id: string
+        score: number
+        roast: string
+        scoring_version: number
+        ranked: boolean
+        metrics: unknown
+      }>(
+        `SELECT scan_id, score, roast, scoring_version, ranked, metrics FROM scan_scores
+         WHERE user_id = $1 ORDER BY created_at DESC, scan_id DESC`,
+        [actor],
+      )
+      // The latest score comes back exactly as the scan computed it. Older scores stay untouched.
+      assert.deepEqual(after[0], {
+        scan_id: job.scanId,
+        score: before[0].score,
+        roast: before[0].roast,
+        scoring_version: SCORING_VERSION,
+        ranked: false,
+        metrics: before[0].metrics,
+      })
+      for (const older of after.slice(1)) {
+        assert.equal(older.scoring_version, 1)
+        assert.equal(older.score, 99)
+      }
+      assert.deepEqual(await rescoreLatestScans(pool), { outdated: 0, updated: 0 })
     })
 
     await t.test('waits for dispatch confirmation and records a GitHub failure', async () => {

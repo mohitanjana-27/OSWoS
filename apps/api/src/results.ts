@@ -1,4 +1,4 @@
-import { tierForScore, type ScoreMetrics, type StoredScoreResult } from '@oswos/shared'
+import { tierById, tierForScore, type ScoreMetrics, type StoredScoreResult } from '@oswos/shared'
 import type pg from 'pg'
 
 export interface ResultService {
@@ -10,7 +10,9 @@ interface ScoreRow {
   scan_id: string
   github_username: string
   score: number
+  tier_id: string
   roast: string
+  ranked: boolean
   metrics: ScoreMetrics
   created_at: Date
 }
@@ -23,9 +25,11 @@ function toStoredScoreResult(row: ScoreRow): StoredScoreResult {
       username: row.github_username,
     },
     score: row.score,
-    tier: tierForScore(row.score),
+    // The stored tier matches the stored roast, even if tier ranges change later.
+    tier: tierById(row.tier_id) ?? tierForScore(row.score),
     roast: row.roast,
     scoredAt: row.created_at.toISOString(),
+    ranked: row.ranked,
     metrics: row.metrics,
   }
 }
@@ -34,7 +38,7 @@ export function createResultService(pool: pg.Pool): ResultService {
   return {
     async findLatestByUserId(userId) {
       const { rows } = await pool.query<ScoreRow>(
-        `SELECT s.scan_id, p.github_username, s.score, s.roast, s.metrics, s.created_at
+        `SELECT s.scan_id, p.github_username, s.score, s.tier_id, s.roast, s.ranked, s.metrics, s.created_at
          FROM scan_scores s
          JOIN profiles p ON p.id = s.user_id
          WHERE s.user_id = $1 AND p.github_username IS NOT NULL
@@ -47,7 +51,7 @@ export function createResultService(pool: pg.Pool): ResultService {
 
     async findLatestByGitHubUsername(username) {
       const { rows } = await pool.query<ScoreRow>(
-        `SELECT s.scan_id, p.github_username, s.score, s.roast, s.metrics, s.created_at
+        `SELECT s.scan_id, p.github_username, s.score, s.tier_id, s.roast, s.ranked, s.metrics, s.created_at
          FROM scan_scores s
          JOIN profiles p ON p.id = s.user_id
          WHERE LOWER(p.github_username) = LOWER($1)

@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/**/*.test.ts"
+    "test": "node --import tsx --test src/**/*.test.ts",
+    "db:rescore": "node --env-file-if-exists=../../.env --import tsx src/rescore.ts"
   },
   "dependencies": {
     "@oswos/shared": "*",
