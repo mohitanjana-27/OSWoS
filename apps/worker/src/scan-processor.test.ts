@@ -243,6 +243,29 @@ it(
         assert.equal(older.score, 99)
       }
       assert.deepEqual(await rescoreLatestScans(pool), { outdated: 0, updated: 0 })
+
+      // A stored PR in a small repo the user runs is left out when re-scoring.
+      await pool.query(
+        `INSERT INTO pull_requests (
+           user_id, github_id, repository, number, title, url, state, additions, deletions, changed_files,
+           created_at, updated_at, author_login, merged_by_login, author_association, repository_stars
+         ) VALUES ($1, 'PR_own', 'friend/team-app', 1, 'Team feature', 'https://github.com/friend/team-app/pull/1',
+           'MERGED', 300, 20, 4, now(), now(), 'worker-test-user', 'worker-test-user', 'COLLABORATOR', 2)`,
+        [actor],
+      )
+      try {
+        await pool.query('UPDATE scan_scores SET scoring_version = 1 WHERE scan_id = $1', [job.scanId])
+        assert.deepEqual(await rescoreLatestScans(pool), { outdated: 1, updated: 1 })
+        const {
+          rows: [rescored],
+        } = await pool.query<{ score: number; pr_count: number }>(
+          'SELECT score, pr_count FROM scan_scores WHERE scan_id = $1',
+          [job.scanId],
+        )
+        assert.deepEqual(rescored, { score: before[0].score, pr_count: 1 })
+      } finally {
+        await pool.query(`DELETE FROM pull_requests WHERE github_id = 'PR_own'`)
+      }
     })
 
     await t.test('waits for dispatch confirmation and records a GitHub failure', async () => {

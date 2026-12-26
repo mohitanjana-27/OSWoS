@@ -304,6 +304,58 @@ it('uses further PR pages until 30 distinct eligible PRs have been found', async
   assert.deepEqual(cursors, [null, 'first', 'second'])
 })
 
+it('skips repos the user runs and fills the 30 PRs from later pages', async () => {
+  const node = (
+    githubId: string,
+    nameWithOwner: string,
+    stars: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    ...pr,
+    githubId,
+    repository: { nameWithOwner, stargazerCount: stars, owner: { id: `${nameWithOwner}-owner` } },
+    comments: emptyPage,
+    reviews: null,
+    ...extra,
+  })
+  const open = { state: 'OPEN', closedAt: null, mergedAt: null, mergedBy: null }
+  const pages: Record<string, { nodes: unknown[]; next: string | null }> = {
+    start: {
+      nodes: [
+        // A teammate's small project, where the author is a collaborator.
+        node('team-1', 'friend/team-app', 2, {
+          authorAssociation: 'COLLABORATOR',
+          mergedBy: { login: 'octo-cat' },
+        }),
+        node('team-2', 'friend/team-app', 2, { ...open, authorAssociation: 'COLLABORATOR' }),
+        // An established project still counts, even for a member of the org that owns it.
+        node('big-1', 'big/framework', 5000, { authorAssociation: 'MEMBER' }),
+        // Looks like someone else's project until the next page shows the author merging their own PR.
+        node('side-1', 'pal/side', 3, open),
+        node('oss-1', 'upstream/project-a', 3),
+      ],
+      next: 'second',
+    },
+    second: {
+      nodes: [
+        node('side-2', 'pal/side', 3, { mergedBy: { login: 'Octo-Cat' } }),
+        node('oss-2', 'upstream/project-b', 40),
+      ],
+      next: null,
+    },
+  }
+  const { options } = mockedClient(async (_, init) => {
+    const page = pages[queryRequest(init).variables.after ?? 'start']
+    return viewerPage(page.nodes, page.next)
+  })
+
+  const result = await fetchRecentPullRequests(testToken, options)
+  assert.deepEqual(
+    result.map(({ githubId }) => githubId),
+    ['big-1', 'oss-1', 'oss-2'],
+  )
+})
+
 it('joins subsequent pages of discussions, reviews, and inline comments to the right PR and review', async () => {
   const nextDiscussion = { ...discussionComment, id: 'second-discussion' }
   const nextInline = { ...inlineComment, id: 'second-inline' }

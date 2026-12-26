@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { SCORING_VERSION, type ScanJobData } from '@oswos/shared'
 import type pg from 'pg'
+import { selectContributions } from './contributions.js'
 import { fetchRecentPullRequests, MAX_PULL_REQUESTS, type GitHubPullRequestDetails } from './github.js'
 import { scorePullRequests, type ScorablePullRequest } from './scorer.js'
 
@@ -197,7 +198,7 @@ export async function rescoreLatestScans(pool: pg.Pool): Promise<{ outdated: num
 
   let updated = 0
   for (const { scanId, userId, username, scoredAt } of latest) {
-    // The newest stored PRs are the ones the latest scan fetched.
+    // Every stored PR, newest first. As in a scan, the user's own repos are dropped before taking the 30 newest.
     const { rows } = await pool.query<StoredPullRequest>(
       `SELECT github_id AS "githubId", repository, title, state, description, additions, deletions,
          changed_files AS "changedFiles", created_at AS "createdAt", reviews, is_draft AS "isDraft",
@@ -206,13 +207,13 @@ export async function rescoreLatestScans(pool: pg.Pool): Promise<{ outdated: num
          closing_issue_count AS "closingIssueCount", files
        FROM pull_requests
        WHERE user_id = $1
-       ORDER BY created_at DESC, github_id
-       LIMIT $2`,
-      [userId, MAX_PULL_REQUESTS],
+       ORDER BY created_at DESC, github_id`,
+      [userId],
     )
+    const contributions = selectContributions(rows, MAX_PULL_REQUESTS, username)
     // Judge open PRs as they stood when the scan ran.
     const computed = scorePullRequests(
-      rows.map((pr) => ({ ...pr, createdAt: pr.createdAt.toISOString() })),
+      contributions.map((pr) => ({ ...pr, createdAt: pr.createdAt.toISOString() })),
       { username, now: scoredAt.getTime() },
     )
     const result = await pool.query(

@@ -42,8 +42,10 @@ One username can be scanned `SCAN_DAILY_LIMIT` times per 24 hours, and one IP ad
 
 ## Scoring
 
-The worker scores the 30 most recent PRs a user opened in repositories they don't own
-(`apps/worker/src/scorer*.ts`). Five parts add up to the score:
+The worker scores the 30 most recent PRs a user opened in other people's projects
+(`apps/worker/src/scorer*.ts`). It skips repos the user runs themselves (`apps/worker/src/contributions.ts`):
+repos owned by their own account, and repos with fewer than 100 stars where GitHub lists them as an owner,
+member or collaborator, or where they merged their own PR. Five parts add up to the score:
 
 | Part             | Points | Based on                                                                                                                             |
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -84,7 +84,7 @@ export const SCORE_COMPONENTS: readonly { key: keyof ScoreBreakdown; label: stri
 ]
 
 /** Bump when the scoring rules change, so stored scores can be recomputed. */
-export const SCORING_VERSION = 2
+export const SCORING_VERSION = 3
 
 /** PRs with a verdict needed before a profile is ranked and shown on the Wall. */
 export const MIN_RANKED_VERDICTS = 3

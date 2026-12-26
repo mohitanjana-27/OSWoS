@@ -1,3 +1,4 @@
+import { selectContributions } from './contributions.js'
 import { createGitHubRequest, type GitHubClientOptions, type GitHubRequest } from './github-request.js'
 
 export const MAX_PULL_REQUESTS = 30
@@ -363,22 +364,24 @@ export async function fetchRecentPullRequests(
 ): Promise<GitHubPullRequestDetails[]> {
   const graphql = createGitHubRequest(accessToken, options)
   const seen = new Set<string>()
-  const selected = new Map<string, GitHubPullRequest>()
+  const candidates = new Map<string, GitHubPullRequest>()
+  let selected: GitHubPullRequest[] = []
   let after: string | null = null
 
-  // Count distinct eligible PRs rather than counting the unfiltered page size.
+  // Count distinct PRs outside the user's own repos rather than the unfiltered page size. A later page can
+  // show that a repo is the user's own, so the selection is rebuilt from every PR seen so far.
   do {
     const page = await readPullRequestPage(graphql, after, options.login)
     for (const pr of page.pullRequests) {
-      if (!selected.has(pr.githubId)) selected.set(pr.githubId, pr)
-      if (selected.size === MAX_PULL_REQUESTS) break
+      if (!candidates.has(pr.githubId)) candidates.set(pr.githubId, pr)
     }
-    if (selected.size === MAX_PULL_REQUESTS) break
+    selected = selectContributions([...candidates.values()], MAX_PULL_REQUESTS, options.login)
+    if (selected.length === MAX_PULL_REQUESTS) break
     after = nextCursor(page.pageInfo, seen)
   } while (after !== null)
 
   const pullRequests: GitHubPullRequestDetails[] = []
-  for (const pr of selected.values()) {
+  for (const pr of selected) {
     pullRequests.push(await collectPullRequestDetails(graphql, pr))
   }
   return pullRequests
