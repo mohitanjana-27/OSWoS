@@ -150,14 +150,21 @@ body {
   position: absolute;
   bottom: 14px;
   left: -10%;
-  width: 96px;
-  height: 112px;
+  width: 80px;
+  height: 120px;
   animation: stroll var(--d) linear var(--delay) infinite;
 }
 
 .visitor-small {
-  width: 72px;
-  height: 84px;
+  width: 64px;
+  height: 96px;
+}
+
+/* Narrow screens get a smaller crowd. */
+@media (max-width: 639px) {
+  .visitor:nth-child(n + 4) {
+    display: none;
+  }
 }
 
 .visitor-back {

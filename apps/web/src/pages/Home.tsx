@@ -239,7 +239,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex flex-col items-center gap-3 [grid-area:cta]">
+          <div className="flex flex-col items-center gap-3 pb-6 [grid-area:cta]">
             <ScanForm value={username} onChange={setUsername} />
             <Link to="/wall" className="link-8 py-2 text-sm underline underline-offset-4">
               or browse the Wall of Shame
