@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 
-// Each sheet holds four poses: two walking steps, then two of standing and looking up.
+// Each sheet holds five poses: two side-on walking steps, two of standing with their
+// back to you looking up, and one facing you.
 type Sheet = { id: number; url: string }
 
 // Keyed by file path, since the built URLs carry no readable name.
@@ -19,10 +20,10 @@ const CROWD = 6
 
 const SLOTS = [
   { stop: 38, seconds: 26, delay: 0 },
-  { stop: 58, seconds: 31, delay: -11, back: true },
+  { stop: 58, seconds: 32, delay: -11, back: true },
   { stop: 46, seconds: 22, delay: -6 },
-  { stop: 63, seconds: 35, delay: -20, back: true },
-  { stop: 30, seconds: 29, delay: -15, back: true },
+  { stop: 63, seconds: 36, delay: -20, back: true },
+  { stop: 30, seconds: 30, delay: -15, back: true },
   { stop: 69, seconds: 24, delay: -3 },
 ]
 
@@ -61,6 +62,8 @@ export default function Visitors({ className = '' }: { className?: string }) {
                 '--sheet': `url(${sheet.url})`,
                 '--stop': `${v.stop}%`,
                 '--d': `${v.seconds}s`,
+                // One footfall every 0.4s; keep `seconds` even so both legs of the walk stay in step.
+                '--n': v.seconds,
                 '--delay': `${v.delay}s`,
               } as CSSProperties
             }
