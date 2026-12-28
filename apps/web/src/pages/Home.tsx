@@ -5,6 +5,7 @@ import rope from '../assets/pixel/rope.png'
 import HeroFrame from '../components/HeroFrame'
 import LoadingScreen from '../components/LoadingScreen'
 import TierGallery from '../components/TierGallery'
+import Visitors from '../components/Visitors'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
 const pollIntervalMs = 2_000
@@ -253,7 +254,8 @@ export default function Home() {
             />
           ))}
         </div>
-        <div className="floor h-16" />
+        <div className="floor h-24" />
+        <Visitors className="z-20" />
       </section>
 
       <TierGallery />

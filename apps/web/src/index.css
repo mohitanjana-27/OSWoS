@@ -136,6 +136,116 @@ body {
   }
 }
 
+/* Gallery visitors: walk in, stop to look up at the wall, walk on. */
+.visitors {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.visitor {
+  position: absolute;
+  bottom: 14px;
+  left: -10%;
+  width: 48px;
+  height: 80px;
+  animation: stroll var(--d) linear var(--delay) infinite;
+}
+
+.visitor-small {
+  width: 36px;
+  height: 60px;
+}
+
+.visitor-back {
+  animation-name: stroll-back;
+}
+
+.v-walk,
+.v-look {
+  position: absolute;
+  inset: 0;
+  background: var(--sheet) 0 0 / 400% 100% no-repeat;
+  image-rendering: pixelated;
+}
+
+.v-walk {
+  animation:
+    v-step 0.5s steps(1) infinite,
+    v-walking var(--d) steps(1) var(--delay) infinite;
+}
+
+.visitor-back .v-walk {
+  transform: scaleX(-1);
+}
+
+.v-look {
+  opacity: 0;
+  background-position: 66.667% 0;
+  animation:
+    v-gaze 2.4s steps(1) infinite,
+    v-looking var(--d) steps(1) var(--delay) infinite;
+}
+
+@keyframes stroll {
+  0% {
+    left: -10%;
+  }
+  40%,
+  60% {
+    left: var(--stop);
+  }
+  100% {
+    left: 110%;
+  }
+}
+
+@keyframes stroll-back {
+  0% {
+    left: 110%;
+  }
+  40%,
+  60% {
+    left: var(--stop);
+  }
+  100% {
+    left: -10%;
+  }
+}
+
+@keyframes v-step {
+  50% {
+    background-position: 33.333% 0;
+  }
+}
+
+@keyframes v-gaze {
+  60% {
+    background-position: 100% 0;
+  }
+}
+
+@keyframes v-walking {
+  40% {
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes v-looking {
+  40% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0;
+  }
+}
+
 /* Loading screen: a spotlight roams a dark room, finds the frame, then moves on. */
 .spot {
   container-type: size;
