@@ -74,7 +74,7 @@ export default function Result() {
       ) : current.status === 'error' ? (
         <p className="text-shame">Could not load the score right now. Try again shortly.</p>
       ) : (
-        <LoadingScreen label={`Judging @${username}…`} />
+        <LoadingScreen label={`Judging @${username}…`} username={username} />
       )}
       <Link to="/" className="link-8 text-sm underline underline-offset-4">
         Back home

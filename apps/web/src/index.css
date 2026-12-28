@@ -150,14 +150,14 @@ body {
   position: absolute;
   bottom: 14px;
   left: -10%;
-  width: 48px;
-  height: 80px;
+  width: 96px;
+  height: 112px;
   animation: stroll var(--d) linear var(--delay) infinite;
 }
 
 .visitor-small {
-  width: 36px;
-  height: 60px;
+  width: 72px;
+  height: 84px;
 }
 
 .visitor-back {
@@ -276,7 +276,8 @@ body {
     rgb(0 0 0 / 0.55) calc(var(--r) * 0.82) var(--r),
     #000 var(--r)
   );
-  transform: translate(-50cqw, -50cqh);
+  /* --tx / --ty are the searched profile's frame; the middle of the room when there is none. */
+  transform: translate(calc(var(--tx, 50cqw) - 100cqw), calc(var(--ty, 50cqh) - 100cqh));
   animation: spot-search 7s ease-in-out infinite;
 }
 
@@ -297,8 +298,8 @@ body {
     transform: translate(-62cqw, -62cqh);
   }
   52%,
-  70% {
-    transform: translate(-50cqw, -50cqh);
+  72% {
+    transform: translate(calc(var(--tx, 50cqw) - 100cqw), calc(var(--ty, 50cqh) - 100cqh));
   }
   82% {
     transform: translate(-12cqw, -40cqh);

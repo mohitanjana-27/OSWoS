@@ -184,7 +184,11 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
         )}
       </div>
       {busy && showLoader && (
-        <LoadingScreen fullscreen label={loadingLabel}>
+        <LoadingScreen
+          fullscreen
+          label={loadingLabel}
+          username={submission.status === 'tracking' ? submission.username : cleanUsername(value)}
+        >
           <button type="button" onClick={() => setShowLoader(false)} className="btn-8 btn-8-sm btn-8-ghost">
             Keep browsing
           </button>
@@ -247,8 +251,8 @@ export default function Home() {
               key={area}
               src={rope}
               alt=""
-              width={336}
-              height={184}
+              width={288}
+              height={64}
               style={{ gridArea: area }}
               className="pixelated relative z-10 -mb-14 hidden self-end justify-self-center lg:block"
             />
