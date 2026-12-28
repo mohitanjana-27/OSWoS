@@ -5,6 +5,7 @@ import rope from '../assets/pixel/rope.png'
 import HeroFrame from '../components/HeroFrame'
 import LoadingScreen from '../components/LoadingScreen'
 import TierGallery from '../components/TierGallery'
+import Visitors from '../components/Visitors'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
 const pollIntervalMs = 2_000
@@ -183,7 +184,11 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
         )}
       </div>
       {busy && showLoader && (
-        <LoadingScreen fullscreen label={loadingLabel}>
+        <LoadingScreen
+          fullscreen
+          label={loadingLabel}
+          username={submission.status === 'tracking' ? submission.username : cleanUsername(value)}
+        >
           <button type="button" onClick={() => setShowLoader(false)} className="btn-8 btn-8-sm btn-8-ghost">
             Keep browsing
           </button>
@@ -234,7 +239,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex flex-col items-center gap-3 [grid-area:cta]">
+          <div className="flex flex-col items-center gap-3 pb-6 [grid-area:cta]">
             <ScanForm value={username} onChange={setUsername} />
             <Link to="/wall" className="link-8 py-2 text-sm underline underline-offset-4">
               or browse the Wall of Shame
@@ -246,14 +251,15 @@ export default function Home() {
               key={area}
               src={rope}
               alt=""
-              width={336}
-              height={184}
+              width={288}
+              height={64}
               style={{ gridArea: area }}
               className="pixelated relative z-10 -mb-14 hidden self-end justify-self-center lg:block"
             />
           ))}
         </div>
-        <div className="floor h-16" />
+        <div className="floor h-24" />
+        <Visitors className="z-20" />
       </section>
 
       <TierGallery />
