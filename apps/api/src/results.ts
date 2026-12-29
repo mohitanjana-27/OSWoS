@@ -17,6 +17,14 @@ interface ScoreRow {
   created_at: Date
 }
 
+/** Shadow-mode answers are unchecked and do not set the score, so they stay out of public results. */
+function publicMetrics(metrics: ScoreMetrics): ScoreMetrics {
+  if (metrics.judge?.mode !== 'shadow') return metrics
+  const copy = { ...metrics }
+  delete copy.judge
+  return copy
+}
+
 function toStoredScoreResult(row: ScoreRow): StoredScoreResult {
   return {
     scanId: row.scan_id,
@@ -30,7 +38,7 @@ function toStoredScoreResult(row: ScoreRow): StoredScoreResult {
     roast: row.roast,
     scoredAt: row.created_at.toISOString(),
     ranked: row.ranked,
-    metrics: row.metrics,
+    metrics: publicMetrics(row.metrics),
   }
 }
 

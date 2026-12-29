@@ -7,7 +7,15 @@ import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
 import pg from 'pg'
 import { fetchRecentPullRequests } from './github.js'
 import { createGitHubTokenLoader } from './github-token.js'
-import { createScanProcessor, markScanJobFailed, rescoreLatestScans } from './scan-processor.js'
+import type { JevClient } from './jev-client.js'
+import { QUESTION_SET } from './judge.js'
+import { createScanJudge, tokensUsedToday } from './judge-store.js'
+import {
+  createScanProcessor,
+  markScanJobFailed,
+  rejudgeLatestScans,
+  rescoreLatestScans,
+} from './scan-processor.js'
 
 const databaseUrl = process.env.DATABASE_URL
 const token = 'mock-worker-oauth-token'
@@ -65,6 +73,7 @@ it(
       '0006_scan_scores.sql',
       '0007_profiles.sql',
       '0008_scoring_v2.sql',
+      '0009_jev_judgments.sql',
     ]) {
       const sql = await readFile(new URL(`../../api/migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -390,5 +399,114 @@ it(
         'new-mock-refresh-token',
       )
     })
+
+    await t.test(
+      'asks Jev before storing, reuses unchanged answers, and re-scores when the mode changes',
+      async () => {
+        const settings = {
+          mode: 'on' as const,
+          apiKey: 'test-key',
+          model: 'jev-1.16.0',
+          baseUrl: 'https://api.typesafe.ai',
+          dailyTokenBudget: 1_000_000,
+        }
+        let asks = 0
+        const client: JevClient = {
+          async ask() {
+            asks += 1
+            return {
+              model: 'jev-1.16.0',
+              inputTokens: 1200,
+              answers: {
+                template_only: { type: 'noul', noul: 0.95 },
+                practice_repo: { type: 'noul', noul: 0.02 },
+              },
+            }
+          },
+        }
+        const scanWith = (judgeClient: JevClient) =>
+          createScanProcessor(
+            pool,
+            async () => token,
+            (accessToken, options) =>
+              fetchRecentPullRequests(accessToken, {
+                ...options,
+                request: async () => githubResponse([{ ...pr, title: 'Updated title' }]),
+              }),
+            createScanJudge(pool, settings, judgeClient),
+          )
+        const latestScore = async (scanId: string) => {
+          const {
+            rows: [row],
+          } = await pool.query<{
+            judge_version: string | null
+            score: number
+            metrics: { judge?: { judgedPrs: number } }
+          }>('SELECT judge_version, score, metrics FROM scan_scores WHERE scan_id = $1', [scanId])
+          return row
+        }
+
+        try {
+          let job = await reserve()
+          assert.equal(await scanWith(client)(job), 'done')
+          assert.equal(asks, 1)
+          const {
+            rows: [judged],
+          } = await pool.query(
+            `SELECT question_set, model, input_tokens, answers FROM pr_judgments
+           WHERE user_id = $1 AND github_id = $2`,
+            [actor, pr.githubId],
+          )
+          assert.deepEqual(judged, {
+            question_set: QUESTION_SET,
+            model: 'jev-1.16.0',
+            input_tokens: 1200,
+            answers: { templateOnly: 0.95, practiceRepo: 0.02 },
+          })
+          let score = await latestScore(job.scanId)
+          assert.equal(score.judge_version, 'on:jev-1.16.0/q1')
+          assert.equal(score.metrics.judge?.judgedPrs, 1)
+          assert.equal(await tokensUsedToday(pool), 1200)
+
+          // The same PR is not asked about again.
+          job = await reserve()
+          assert.equal(await scanWith(client)(job), 'done')
+          assert.equal(asks, 1)
+
+          // Turning judging off re-scores from storage without asking Jev; turning it back on uses stored answers.
+          assert.deepEqual(await rescoreLatestScans(pool, { mode: 'off', model: '' }), {
+            outdated: 1,
+            updated: 1,
+          })
+          score = await latestScore(job.scanId)
+          assert.equal(score.judge_version, null)
+          assert.equal(score.metrics.judge, undefined)
+          assert.deepEqual(await rescoreLatestScans(pool, settings), { outdated: 1, updated: 1 })
+          assert.equal((await latestScore(job.scanId)).metrics.judge?.judgedPrs, 1)
+          assert.equal(asks, 1)
+
+          // Re-judging asks only about PRs without current answers.
+          await pool.query('DELETE FROM pr_judgments')
+          const rejudged = await rejudgeLatestScans(pool, settings, client)
+          assert.deepEqual(rejudged, { profiles: 1, judged: 1, failed: 0, skipped: 0, updated: 1 })
+          assert.equal(asks, 2)
+
+          // When Jev fails, the scan still finishes, scored by the rules.
+          await pool.query('DELETE FROM pr_judgments')
+          job = await reserve()
+          const down: JevClient = {
+            async ask() {
+              throw new Error('Jev is down')
+            },
+          }
+          assert.equal(await scanWith(down)(job), 'done')
+          score = await latestScore(job.scanId)
+          assert.equal(score.metrics.judge?.judgedPrs, 0)
+          assert.equal(score.judge_version, 'on:jev-1.16.0/q1')
+        } finally {
+          await pool.query('DELETE FROM pr_judgments')
+        }
+      },
+    )
   },
 )

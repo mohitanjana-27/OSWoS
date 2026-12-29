@@ -22,6 +22,10 @@ const SELF_MERGER_MIN_PRS = 3
 const SELF_MERGER_SHARE = 0.5
 const AI_MARKER_MIN_PRS = 3
 const AI_LOW_MERGE_RATE = 0.5
+// Flags from Jev's answers. They pick the roast. Jev's whole effect on the score is limited separately.
+const MAINTAINER_FLAGGED_MIN_PRS = 2
+const PRACTICE_REPO_MIN_PRS = 3
+const PRACTICE_REPO_SHARE = 0.5
 
 /** Behavior patterns worth naming. Each needs enough PRs that one odd PR cannot trigger it. */
 export function detectFlags(stats: ProfileStats): DetectedFlag[] {
@@ -57,15 +61,36 @@ export function detectFlags(stats: ProfileStats): DetectedFlag[] {
     })
   }
 
-  if (stats.aiMarkerCount >= AI_MARKER_MIN_PRS) {
+  if (stats.aiBoilerplateCount >= AI_MARKER_MIN_PRS) {
     // Crediting an AI tool is fine on its own. It only caps the score when most PRs are not merged.
     const rejected = stats.verdictCount >= MIN_RANKED_VERDICTS && stats.mergeRate < AI_LOW_MERGE_RATE
+    const what =
+      stats.unsupportedClaimsCount > 0
+        ? `${stats.aiBoilerplateCount} of ${prCount} PR descriptions credit an AI tool or claim changes the files don't show`
+        : `${stats.aiBoilerplateCount} of ${prCount} PR descriptions credit an AI tool`
     flags.push({
       id: 'ai-boilerplate',
-      reason: rejected
-        ? `${stats.aiMarkerCount} of ${prCount} PR descriptions credit an AI tool, and most of the PRs were not merged`
-        : `${stats.aiMarkerCount} of ${prCount} PR descriptions credit an AI tool`,
+      reason: rejected ? `${what}, and most of the PRs were not merged` : what,
       cap: rejected ? SLOP_MASTER_MAX : null,
+    })
+  }
+
+  if (stats.maintainerFlaggedCount >= MAINTAINER_FLAGGED_MIN_PRS) {
+    flags.push({
+      id: 'maintainer-flagged',
+      reason: `Maintainers called ${stats.maintainerFlaggedCount} PRs spam, low-effort or AI-generated`,
+      cap: null,
+    })
+  }
+
+  if (
+    stats.practiceRepoCount >= PRACTICE_REPO_MIN_PRS &&
+    stats.practiceRepoCount / prCount >= PRACTICE_REPO_SHARE
+  ) {
+    flags.push({
+      id: 'practice-repos',
+      reason: `${stats.practiceRepoCount} of ${prCount} PRs went to practice repositories`,
+      cap: null,
     })
   }
 

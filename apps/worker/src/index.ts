@@ -3,13 +3,23 @@ import { DelayedError, Queue, Worker } from 'bullmq'
 import { Redis } from 'ioredis'
 import pg from 'pg'
 import { loadWorkerEnv } from './env.js'
+import { loadJevSettings, requireJevKey } from './jev-config.js'
+import { createScanJudge } from './judge-store.js'
+import { fetchRecentPullRequests } from './github.js'
 import { createScanProcessor, isScanJobData, markScanJobFailed } from './scan-processor.js'
 
 const env = loadWorkerEnv()
+const jevSettings = requireJevKey(loadJevSettings())
 const pool = new pg.Pool({ connectionString: env.databaseUrl })
 pool.on('error', () => console.error('Worker database connection error'))
 // Profiles are scanned by username with the server's own token; nobody signs in.
-const processScan = createScanProcessor(pool, async () => env.githubToken)
+const processScan = createScanProcessor(
+  pool,
+  async () => env.githubToken,
+  fetchRecentPullRequests,
+  createScanJudge(pool, jevSettings),
+)
+if (jevSettings.mode !== 'off') console.log(`Jev judging is ${jevSettings.mode} (${jevSettings.model})`)
 const connection = new Redis(env.redisUrl, {
   maxRetriesPerRequest: null,
 })

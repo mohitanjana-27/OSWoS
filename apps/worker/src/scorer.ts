@@ -1,17 +1,28 @@
 import {
+  JUDGE_SCORE_LIMIT,
   MIN_RANKED_VERDICTS,
   SCORE_COMPONENTS,
   tierForScore,
+  type JudgeSummary,
   type ScoreBreakdown,
   type ScoreCap,
   type ScoreMetrics,
   type Tier,
 } from '@oswos/shared'
-import { detectFlags } from './scorer-flags.js'
+import { detectFlags, type DetectedFlag } from './scorer-flags.js'
+import {
+  applyJudgment,
+  dominantChangeKind,
+  summarizeEvidence,
+  type DominantChangeKind,
+  type JudgedSignals,
+  type PrJudgment,
+} from './scorer-judgment.js'
 import { pickRoast } from './scorer-roast.js'
 import {
   extractSignals,
   summarizeProfile,
+  type ProfileStats,
   type PullRequestSignals,
   type ScorablePullRequest,
 } from './scorer-signals.js'
@@ -27,11 +38,21 @@ export interface ComputedScore {
   metrics: ScoreMetrics
 }
 
+export interface ScoreJudge {
+  mode: 'shadow' | 'on'
+  /** Model and question set, e.g. "jev-1.16.0/q1". */
+  version: string
+  /** Jev's stored answers, by GitHub PR ID. PRs without answers are scored by the rules alone. */
+  judgments: ReadonlyMap<string, PrJudgment>
+}
+
 export interface ScoreOptions {
   /** Login of the scanned user, used when a PR has no author login. */
   username?: string | null
   /** Scoring time in milliseconds. Defaults to now. */
   now?: number
+  /** Jev's answers. Without them the score is rules-only. */
+  judge?: ScoreJudge | null
 }
 
 type Parts = Record<keyof ScoreBreakdown, number>
@@ -80,8 +101,8 @@ function componentShares(signals: PullRequestSignals[]): Parts {
       review += pr.reviewOutcome
       reviewedPrs += 1
     }
-    // Reach only counts work that someone else merged.
-    if (pr.verdict?.accepted === 1) {
+    // Reach only counts work that someone else merged, outside practice repositories.
+    if (pr.verdict?.accepted === 1 && !pr.practiceRepo) {
       volume += pr.substance
       acceptedRepos.set(pr.repository, Math.max(acceptedRepos.get(pr.repository) ?? 0, pr.repoWeight))
     }
@@ -116,17 +137,20 @@ export function roundParts(parts: Parts): Parts {
   return rounded
 }
 
-export function scorePullRequests(
-  pullRequests: ScorablePullRequest[],
-  { username, now = Date.now() }: ScoreOptions = {},
-): ComputedScore {
-  const all = pullRequests.map((pr) => extractSignals(pr, { username, now }))
-  // Drafts are unfinished, so they are not judged.
-  const signals = all.filter((pr) => !pr.draft)
+interface Evaluation {
+  signals: PullRequestSignals[]
+  stats: ProfileStats
+  flags: DetectedFlag[]
+  breakdown: Parts
+  rawScore: number
+  cap: ScoreCap | null
+  score: number
+}
+
+/** Scores PRs that are not drafts: components, flags and caps. */
+function evaluate(signals: PullRequestSignals[]): Evaluation {
   const stats = summarizeProfile(signals)
   const flags = detectFlags(stats)
-  const ranked = stats.verdictCount >= MIN_RANKED_VERDICTS
-
   const shares = signals.length > 0 ? componentShares(signals) : null
   const breakdown = roundParts(
     Object.fromEntries(
@@ -142,9 +166,10 @@ export function scorePullRequests(
       cap = { limit: flag.cap, flag: flag.id, reason: flag.reason }
     }
   }
-  const score = cap ? cap.limit : rawScore
-  const tier = tierForScore(score)
+  return { signals, stats, flags, breakdown, rawScore, cap, score: cap ? cap.limit : rawScore }
+}
 
+function metricsFor({ signals, stats, flags, breakdown, rawScore, cap }: Evaluation, draftCount: number) {
   let lines = 0
   let approvedReviews = 0
   let changesRequestedReviews = 0
@@ -170,7 +195,7 @@ export function scorePullRequests(
     changesRequestedReviews,
     breakdown,
     verdictCount: stats.verdictCount,
-    draftCount: all.length - signals.length,
+    draftCount,
     staleOpenCount: stats.staleOpenCount,
     selfMergedCount: stats.selfMergedCount,
     docsOnlyCount: stats.docsOnlyCount,
@@ -182,12 +207,78 @@ export function scorePullRequests(
     flags: flags.map(({ id, reason }) => ({ id, reason })),
     cap,
   }
+  return metrics
+}
 
-  return {
-    score,
-    tier,
-    roast: pickRoast({ stats, draftCount: all.length - signals.length, flags, tier, ranked }),
-    ranked,
-    metrics,
+export function scorePullRequests(
+  pullRequests: ScorablePullRequest[],
+  { username, now = Date.now(), judge = null }: ScoreOptions = {},
+): ComputedScore {
+  const all = pullRequests.map((pr) => extractSignals(pr, { username, now }))
+  // Drafts are unfinished, so they are not judged.
+  const signals = all.filter((pr) => !pr.draft)
+  const draftCount = all.length - signals.length
+  const rules = evaluate(signals)
+  // Jev's answers never change a verdict, so ranking always follows the rules.
+  const ranked = rules.stats.verdictCount >= MIN_RANKED_VERDICTS
+
+  function finish(
+    evaluation: Evaluation,
+    score: number,
+    summary?: JudgeSummary,
+    dominantKind?: DominantChangeKind | null,
+  ): ComputedScore {
+    const tier = tierForScore(score)
+    const metrics = metricsFor(evaluation, draftCount)
+    if (summary) metrics.judge = summary
+    return {
+      score,
+      tier,
+      roast: pickRoast({
+        stats: evaluation.stats,
+        draftCount,
+        flags: evaluation.flags,
+        tier,
+        ranked,
+        uniqueRepos: metrics.uniqueRepos,
+        avgLinesChanged: metrics.avgLinesChanged,
+        dominantKind,
+      }),
+      ranked,
+      metrics,
+    }
   }
+
+  if (!judge) return finish(rules, rules.score)
+
+  const judged: JudgedSignals[] = signals.map((pr) => {
+    const judgment = judge.judgments.get(pr.githubId)
+    return judgment ? applyJudgment(pr, judgment) : { signals: pr, evidence: [] }
+  })
+  const hybrid = evaluate(judged.map(({ signals: pr }) => pr))
+  // Answers can be wrong, so they may move the score only so far from what the rules found.
+  const hybridScore = Math.min(
+    rules.score + JUDGE_SCORE_LIMIT,
+    Math.max(rules.score - JUDGE_SCORE_LIMIT, hybrid.score),
+  )
+  const summary: JudgeSummary = {
+    mode: judge.mode,
+    version: judge.version,
+    judgedPrs: signals.filter((pr) => judge.judgments.has(pr.githubId)).length,
+    prCount: signals.length,
+    rulesScore: rules.score,
+    hybridScore,
+    unlimitedScore: hybrid.score,
+    evidence: summarizeEvidence(judged),
+  }
+  const dominantKind = dominantChangeKind(
+    signals.flatMap((pr) => {
+      const judgment = judge.judgments.get(pr.githubId)
+      return judgment ? [judgment] : []
+    }),
+  )
+  // Shadow mode records what the hybrid score would be, but keeps the rules-only score.
+  return judge.mode === 'on'
+    ? finish(hybrid, hybridScore, summary, dominantKind)
+    : finish(rules, rules.score, summary)
 }

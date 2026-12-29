@@ -45,7 +45,7 @@ export const TIERS: Tier[] = [
     min: 61,
     max: 80,
     color: '#eab308',
-    description: 'A perfectly green contribution graph, mostly README typo fixes.',
+    description: 'Steady green squares — mostly small fixes, chores, or concentrated in a few repos.',
   },
   {
     id: 'actual-dev',
@@ -84,12 +84,55 @@ export const SCORE_COMPONENTS: readonly { key: keyof ScoreBreakdown; label: stri
 ]
 
 /** Bump when the scoring rules change, so stored scores can be recomputed. */
-export const SCORING_VERSION = 3
+export const SCORING_VERSION = 4
 
 /** PRs with a verdict needed before a profile is ranked and shown on the Wall. */
 export const MIN_RANKED_VERDICTS = 3
 
-export type ScoreFlagId = 'typo-farmer' | 'spam-burst' | 'self-merger' | 'ai-boilerplate'
+export type ScoreFlagId =
+  'typo-farmer' | 'spam-burst' | 'self-merger' | 'ai-boilerplate' | 'maintainer-flagged' | 'practice-repos'
+
+/** The most Jev's answers may move a score away from the rules-only score, in points. */
+export const JUDGE_SCORE_LIMIT = 10
+
+/**
+ * off: rules only. shadow: Jev answers each PR and a hybrid score is stored next to the rules-only score,
+ * but only the rules-only score is used. on: the hybrid score is the score.
+ */
+export type JudgeMode = 'off' | 'shadow' | 'on'
+
+export type JudgeSignal =
+  | 'typo-or-trivial'
+  | 'small-bug-fix'
+  | 'vague-description'
+  | 'untouched-template'
+  | 'unsupported-claims'
+  | 'maintainer-flagged'
+  | 'maintainer-declined'
+  | 'practice-repo'
+
+export interface JudgeEvidence {
+  signal: JudgeSignal
+  /** In plain words, e.g. "3 PRs look like typo, formatting or dependency-only changes". */
+  label: string
+  /** Up to 5 example PRs. */
+  prs: { url: string | null; title: string }[]
+}
+
+export interface JudgeSummary {
+  mode: 'shadow' | 'on'
+  /** Model and question set, e.g. "jev-1.16.0/q1". */
+  version: string
+  /** PRs with an answer from Jev. */
+  judgedPrs: number
+  prCount: number
+  rulesScore: number
+  /** The hybrid score, within JUDGE_SCORE_LIMIT of the rules-only score. */
+  hybridScore: number
+  /** The hybrid score before that limit. */
+  unlimitedScore: number
+  evidence: JudgeEvidence[]
+}
 
 export interface ScoreFlag {
   id: ScoreFlagId
@@ -132,6 +175,8 @@ export interface ScoreMetrics {
   rawScore?: number
   flags?: ScoreFlag[]
   cap?: ScoreCap | null
+  /** Present when Jev judging was in shadow or on mode for this score. */
+  judge?: JudgeSummary
 }
 
 export interface ScoreResult {

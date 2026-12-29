@@ -9,7 +9,9 @@
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test src/**/*.test.ts",
-    "db:rescore": "node --env-file-if-exists=../../.env --import tsx src/rescore.ts"
+    "db:rescore": "node --env-file-if-exists=../../.env --import tsx src/rescore.ts",
+    "db:rejudge": "node --env-file-if-exists=../../.env --import tsx src/rejudge.ts",
+    "jev:eval": "node --env-file-if-exists=../../.env --import tsx src/jev-eval.ts"
   },
   "dependencies": {
     "@oswos/shared": "*",

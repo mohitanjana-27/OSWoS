@@ -19,6 +19,7 @@ export interface ScorableFile {
 export interface ScorablePullRequest {
   githubId: string
   repository: string
+  url?: string | null
   title: string
   state: 'OPEN' | 'CLOSED' | 'MERGED'
   description: string | null
@@ -44,6 +45,9 @@ export interface SignalOptions {
 }
 
 export interface PullRequestSignals {
+  githubId: string
+  title: string
+  url: string | null
   repository: string
   owner: string
   state: ScorablePullRequest['state']
@@ -58,11 +62,20 @@ export interface PullRequestSignals {
   /** From 0 to 1. */
   substance: number
   emptyDescription: boolean
+  /** How well the description explains the change, from 0 to 1. The rules judge it by length. */
+  descriptionScore: number
   linkedIssue: boolean
   defaultTitle: boolean
   aiMarker: boolean
   /** From 0 to 1. */
   hygiene: number
+  // Set only from Jev's answers. Always false in a rules-only score.
+  /** The description claims changes the files don't show. */
+  unsupportedClaims: boolean
+  /** A practice repository where anyone opens PRs to learn GitHub. */
+  practiceRepo: boolean
+  /** Maintainers called the PR spam, low-effort or AI-generated. */
+  maintainerFlagged: boolean
   selfMerged: boolean
   /** How much the repository counts toward reach: more for popular repos, less for the author's own org. */
   repoWeight: number
@@ -178,6 +191,13 @@ export function isDocsFile(path: string): boolean {
   return DOCS_PATH.test(path) || DOCS_NAME.test(baseName(path))
 }
 
+const TEST_PATH =
+  /(?:^|\/)(?:tests?|__tests__|spec|specs)\/|[._-](?:test|spec)s?\.[a-z0-9]+$|(?:^|\/)test_[^/]+$/i
+
+export function isTestFile(path: string): boolean {
+  return TEST_PATH.test(path)
+}
+
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g
 const HEADING_LINE = /^ {0,3}#{1,6}(?:\s|$)/
 const CHECKBOX_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/
@@ -212,6 +232,19 @@ export function cleanDescription(description: string | null | undefined): CleanD
 
 export function isDefaultTitle(title: string): boolean {
   return DEFAULT_TITLE.test(title.trim())
+}
+
+/** Whether a cleaned description, or GitHub's closing-issue links, point at an issue. */
+export function linksIssue(text: string, closingIssueCount: number | null | undefined): boolean {
+  return (closingIssueCount ?? 0) > 0 || ISSUE_REFERENCE.test(text)
+}
+
+/** Hygiene from how well the description explains the change, issue links and the title. */
+export function hygieneFrom(descriptionScore: number, linkedIssue: boolean, defaultTitle: boolean): number {
+  return (
+    (linkedIssue ? Math.max(LINKED_ISSUE_HYGIENE, descriptionScore) : UNLINKED_HYGIENE * descriptionScore) *
+    (defaultTitle ? DEFAULT_TITLE_HYGIENE : 1)
+  )
 }
 
 function isBot(author: ScorableReview['author']): boolean {
@@ -338,17 +371,17 @@ export function extractSignals(
   const trivial = effectiveLines < TRIVIAL_LINES || (docsOnly && effectiveLines < TRIVIAL_DOCS_LINES)
 
   const { text, aiMarker } = cleanDescription(pr.description)
-  const linkedIssue = (pr.closingIssueCount ?? 0) > 0 || ISSUE_REFERENCE.test(text)
+  const linkedIssue = linksIssue(text, pr.closingIssueCount)
   const defaultTitle = isDefaultTitle(pr.title)
-  const written = descriptionFactor(text.length)
-  const hygiene =
-    (linkedIssue ? Math.max(LINKED_ISSUE_HYGIENE, written) : UNLINKED_HYGIENE * written) *
-    (defaultTitle ? DEFAULT_TITLE_HYGIENE : 1)
+  const descriptionScore = descriptionFactor(text.length)
 
   const internal = pr.authorAssociation === 'MEMBER' || pr.authorAssociation === 'OWNER'
   const reviews = summarizeReviews(pr.reviews, author, merged)
 
   return {
+    githubId: pr.githubId,
+    title: pr.title,
+    url: pr.url ?? null,
     repository,
     owner: repository.split('/')[0],
     state: pr.state,
@@ -360,10 +393,14 @@ export function extractSignals(
     trivial,
     substance: substanceFactor(effectiveLines) * (docsOnly ? DOCS_ONLY_SUBSTANCE : 1),
     emptyDescription: text.length === 0,
+    descriptionScore,
     linkedIssue,
     defaultTitle,
     aiMarker,
-    hygiene,
+    hygiene: hygieneFrom(descriptionScore, linkedIssue, defaultTitle),
+    unsupportedClaims: false,
+    practiceRepo: false,
+    maintainerFlagged: false,
     selfMerged,
     repoWeight: repositoryWeight(pr.repositoryStars, internal),
     verdict,
@@ -428,6 +465,11 @@ export interface ProfileStats {
   defaultTitleCount: number
   linkedIssueCount: number
   aiMarkerCount: number
+  /** PRs that credit an AI tool, or whose description claims changes the files don't show. */
+  aiBoilerplateCount: number
+  unsupportedClaimsCount: number
+  maintainerFlaggedCount: number
+  practiceRepoCount: number
   unresolvedChangesRequestedCount: number
   spamBurst: Burst | null
 }
@@ -459,6 +501,10 @@ export function summarizeProfile(signals: PullRequestSignals[]): ProfileStats {
     defaultTitleCount: count((s) => s.defaultTitle),
     linkedIssueCount: count((s) => s.linkedIssue),
     aiMarkerCount: count((s) => s.aiMarker),
+    aiBoilerplateCount: count((s) => s.aiMarker || s.unsupportedClaims),
+    unsupportedClaimsCount: count((s) => s.unsupportedClaims),
+    maintainerFlaggedCount: count((s) => s.maintainerFlagged),
+    practiceRepoCount: count((s) => s.practiceRepo),
     unresolvedChangesRequestedCount: count((s) => s.unresolvedChangesRequested),
     spamBurst: findSpamBurst(signals),
   }

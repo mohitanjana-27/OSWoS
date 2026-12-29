@@ -6,11 +6,13 @@ export const MAX_PULL_REQUESTS = 30
 const MAX_FILES = 100
 
 const pageInfoFields = 'pageInfo { hasNextPage endCursor }'
-const commentFields = 'id author { login } body createdAt url'
+// The author's type and role tell bot and maintainer comments apart from everyone else's.
+const commentFields = 'id author { login __typename } authorAssociation body createdAt url'
 const inlineCommentFields = `${commentFields} path line`
 const reviewFields = `
   id
   author { login __typename }
+  authorAssociation
   body
   state
   submittedAt
@@ -28,7 +30,7 @@ const viewerPullRequestsQuery = `
         ${pageInfoFields}
         nodes {
           githubId: id
-          repository { nameWithOwner stargazerCount owner { id } }
+          repository { nameWithOwner description stargazerCount owner { id } }
           author { login }
           number
           title
@@ -125,7 +127,10 @@ interface Connection<T> {
 
 interface Comment {
   id: string
-  author: { login: string } | null
+  /** `__typename` is "Bot" for apps such as Copilot or Dependabot. */
+  author: { login: string; __typename?: string } | null
+  /** The commenter's relationship to the repository, such as MEMBER or CONTRIBUTOR. */
+  authorAssociation?: string
   body: string
   createdAt: string
   url: string
@@ -140,6 +145,7 @@ interface Review {
   id: string
   /** `__typename` is "Bot" for apps such as Copilot or Dependabot. */
   author: { login: string; __typename?: string } | null
+  authorAssociation?: string
   body: string
   state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'
   submittedAt: string | null
@@ -174,6 +180,7 @@ export interface GitHubPullRequest {
   /** The author's relationship to the repository, such as CONTRIBUTOR or MEMBER. */
   authorAssociation: string | null
   repositoryStars: number | null
+  repositoryDescription: string | null
   closingIssueCount: number | null
   /** The first 100 changed files. */
   files: ChangedFile[] | null
@@ -187,11 +194,17 @@ type SignalField =
   | 'mergedByLogin'
   | 'authorAssociation'
   | 'repositoryStars'
+  | 'repositoryDescription'
   | 'closingIssueCount'
   | 'files'
 
 type PullRequestNode = Omit<GitHubPullRequest, 'repository' | SignalField> & {
-  repository: { nameWithOwner: string; stargazerCount?: unknown; owner: { id: string } }
+  repository: {
+    nameWithOwner: string
+    description?: unknown
+    stargazerCount?: unknown
+    owner: { id: string }
+  }
   isDraft?: unknown
   author?: { login?: unknown } | null
   mergedBy?: { login?: unknown } | null
@@ -256,6 +269,7 @@ function toPullRequest(node: PullRequestNode): GitHubPullRequest {
     mergedByLogin: stringOrNull(mergedBy?.login),
     authorAssociation: stringOrNull(authorAssociation),
     repositoryStars: countOrNull(repository.stargazerCount),
+    repositoryDescription: stringOrNull(repository.description),
     closingIssueCount: countOrNull(closingIssuesReferences?.totalCount),
     files: changedFiles(files?.nodes),
   }

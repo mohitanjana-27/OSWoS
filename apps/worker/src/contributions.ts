@@ -7,8 +7,8 @@
 /** Repos with at least this many stars count as established projects, even when the user has write access. */
 export const OWN_REPO_STAR_LIMIT = 100
 
-// GitHub's author roles for the repo's owner, a member of the org that owns it, and an invited collaborator.
-const INSIDER_ROLES = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
+/** GitHub's author roles for the repo's owner, a member of the org that owns it, and an invited collaborator. */
+export const INSIDER_ROLES: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
 export interface ContributionFields {
   repository: string

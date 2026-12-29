@@ -11,22 +11,104 @@ Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, 
 - React Router (SPA mode)
 - oxlint + Prettier
 
-## Run
+## Run Locally (Quick Start)
+
+Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
+
+1. **Install dependencies:**
+
+   ```bash
+   npm install
+   ```
+
+2. **Create `.env` and fill in your tokens:**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Minimum values to set in `.env`:
+   - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
+   - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
+   - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
+   - _(Optional AI judge)_ `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
+
+3. **Create the database, start Redis, and run migrations:**
+
+   ```bash
+   createdb oswos             # once, if the database doesn't exist yet
+   docker compose up -d redis # starts Redis on 127.0.0.1:6380
+   npm run db:migrate         # applies all SQL migrations
+   ```
+
+4. **Start the API, worker, and web app in 3 separate terminals:**
+
+   ```bash
+   npm run dev:api     # http://localhost:3000
+   npm run dev:worker  # background PR scanner & scorer
+   npm run dev         # http://localhost:5173
+   ```
+
+5. Open **http://localhost:5173** in your browser and enter any GitHub username.
+
+### All Scripts
+
+Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
+
+1. **Install dependencies:**
+
+   ```bash
+   npm install
+   ```
+
+2. **Create `.env` and fill in your tokens:**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Minimum values to set in `.env`:
+   - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
+   - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
+   - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
+   - *(Optional AI judge)* `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
+
+3. **Create the database, start Redis, and run migrations:**
+
+   ```bash
+   createdb oswos             # once, if the database doesn't exist yet
+   docker compose up -d redis # starts Redis on 127.0.0.1:6380
+   npm run db:migrate         # applies all SQL migrations
+   ```
+
+4. **Start the API, worker, and web app in 3 separate terminals:**
+
+   ```bash
+   npm run dev:api     # http://localhost:3000
+   npm run dev:worker  # background PR scanner & scorer
+   npm run dev         # http://localhost:5173
+   ```
+
+5. Open **http://localhost:5173** in your browser and enter any GitHub username.
+
+### All Scripts
 
 Run all commands from the repository root (npm workspaces):
 
 ```bash
-npm install
-cp .env.example .env   # set DATABASE_URL, GITHUB_TOKEN, Better Auth, and GitHub OAuth vars
 npm run db:migrate     # apply SQL migrations in apps/api/migrations/
 npm run db:rescore     # recompute outdated scores from stored PRs (after scoring changes)
+npm run db:rejudge     # ask Jev about stored PRs without current answers, then re-score them
+npm run jev:eval -- labels.json   # measure Jev's answers against hand labels; writes nothing
 npm run dev            # starts apps/web on http://localhost:5173
 npm run dev:api        # starts apps/api on http://localhost:3000
+npm run dev:worker     # starts apps/worker
 npm run build          # builds @oswos/shared, @oswos/api, @oswos/worker, and @oswos/web
 npm run lint           # runs oxlint across the repo
 npm run typecheck      # builds @oswos/shared and typechecks all workspaces
 npm test               # runs tests across workspaces
 npm run format         # formats with Prettier
+npm run format:check   # checks Prettier formatting
 ```
 
 ## GitHub token for scans
@@ -70,6 +152,48 @@ or left open for over 30 days.
 When the rules change, bump `SCORING_VERSION` in `packages/shared/src/index.ts` and run
 `npm run db:rescore`. It recomputes each profile's latest score from the PRs already stored, without
 calling GitHub.
+
+## Jev judging (optional)
+
+The rules can't read text, so they measure descriptions by length and changes by line count. With
+`JEV_MODE` set, the worker also asks Perplexity's [`pplx-decider-v1.3`](https://docs.perplexity.ai/docs/decisions/overview)
+(or TypeSafe's Jev) model a few narrow questions about each PR (`apps/worker/src/judge.ts`) and folds the
+answers into the score (`apps/worker/src/scorer-judgment.ts`):
+
+| Question             | Changes                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| What kind of change  | Substance. Small typo, formatting, dependency or merge-only changes also count as tiny.      |
+| Explains the change? | Lowers hygiene for descriptions that say little, whatever their length. Never raises it.     |
+| Template only?       | Treats the description as empty.                                                             |
+| Unsupported claims?  | Halves hygiene and counts toward the AI-boilerplate flag.                                    |
+| Maintainer response  | Review reception for unmerged PRs. Maintainers calling PRs spam or AI-generated adds a flag. |
+| Practice repository? | Leaves the PR out of reach and halves its substance.                                         |
+
+Code stays in charge of everything it can check: merges, verdicts, ranking, line counts, stars and caps.
+Only confident answers count. An answer may lower a measurement on its own, but raising one needs the
+code's data to agree: a small PR counts as a real bug fix only if it links an issue and someone else
+merged it. Whatever the answers say, the score moves at most 10 points from the rules-only score, and the
+score card lists the evidence with links to the PRs.
+
+- `JEV_MODE=off` (default): rules only. Nothing is sent to the Decisions API.
+- `JEV_MODE=shadow`: answers are stored and the hybrid score is recorded in the score's metrics, but
+  the rules-only score is shown. Use this to compare before switching on.
+- `JEV_MODE=on`: the hybrid score is the score.
+
+Each PR is one request of about 2–4k input tokens, sent 5 at a time before the database transaction opens.
+Answers are stored in `pr_judgments`, so a PR is only asked about again when its text changes, and
+`db:rescore` never calls Jev. If Jev fails, is slow (20 seconds per scan) or the daily token budget
+(`JEV_DAILY_TOKEN_BUDGET`) runs out, the scan finishes and those PRs are scored by the rules. Run
+`npm run db:rejudge` later to fill them in.
+
+Before switching to `on`, label a few hundred stored PRs and run `npm run jev:eval -- labels.json` (format in
+`apps/worker/src/jev-eval.ts`). It reports each question's accuracy, especially on the confident answers the
+scorer uses. Bump `QUESTION_SET` in `judge.ts` whenever a question changes meaning, then run `db:rejudge`.
+
+Turning judging on sends public PR text to the Decisions API (`OPENROUTER_API_KEY` with
+`perplexity/pplx-decider-v1.3:free` on OpenRouter, or `PERPLEXITY_API_KEY` with `pplx-decider-v1.3` on
+Perplexity): titles, descriptions, file names, repository descriptions and maintainers' comments. Bots'
+and the author's own comments are left out.
 
 ## GitHub OAuth Setup
 

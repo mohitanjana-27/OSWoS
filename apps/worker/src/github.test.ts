@@ -60,7 +60,12 @@ const review = {
 
 const pr = {
   githubId: 'pr-8',
-  repository: { nameWithOwner: 'upstream/project', stargazerCount: 1200, owner: { id: 'upstream-id' } },
+  repository: {
+    nameWithOwner: 'upstream/project',
+    description: 'A build tool',
+    stargazerCount: 1200,
+    owner: { id: 'upstream-id' },
+  },
   author: { login: 'octo-cat' },
   number: 8,
   title: 'Fix local setup',
@@ -101,6 +106,7 @@ function mapped<
     authorLogin: author.login,
     mergedByLogin: mergedBy.login,
     repositoryStars: repository.stargazerCount,
+    repositoryDescription: repository.description,
     closingIssueCount: closingIssuesReferences.totalCount,
     files: [files.nodes[0]],
   }
@@ -159,6 +165,9 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
       /closingIssuesReferences\(first: 1\) \{ totalCount \}/,
       /files\(first: 100\) \{ nodes \{ path additions deletions \} \}/,
       /author \{ login __typename \}/,
+      /repository \{ nameWithOwner description stargazerCount owner \{ id \} \}/,
+      // Comment authors' type and role tell bots and maintainers apart.
+      /id author \{ login __typename \} authorAssociation body createdAt url/,
     ]) {
       assert.match(query, field)
     }
@@ -188,6 +197,7 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
         mergedByLogin: null,
         authorAssociation: null,
         repositoryStars: null,
+        repositoryDescription: null,
         closingIssueCount: null,
         files: null,
       },

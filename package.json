@@ -19,6 +19,8 @@
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run db:migrate --workspace=@oswos/api",
     "db:rescore": "npm run db:rescore --workspace=@oswos/worker",
+    "db:rejudge": "npm run db:rejudge --workspace=@oswos/worker",
+    "jev:eval": "npm run jev:eval --workspace=@oswos/worker --",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
