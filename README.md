@@ -71,7 +71,7 @@ Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
    - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
    - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
    - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
-   - *(Optional AI judge)* `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
+   - _(Optional AI judge)_ `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
 
 3. **Create the database, start Redis, and run migrations:**
 

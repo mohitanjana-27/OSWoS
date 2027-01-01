@@ -14,7 +14,10 @@ export interface GitHubClientOptions {
   signal?: AbortSignal
 }
 
-export type GitHubRequest = <T>(query: string, variables: Record<string, string | null>) => Promise<T>
+export type GitHubRequest = <T>(
+  query: string,
+  variables: Record<string, string | string[] | null>,
+) => Promise<T>
 
 interface GraphQLError {
   type?: string
@@ -82,7 +85,7 @@ export function createGitHubRequest(accessToken: string, options: GitHubClientOp
   const wait = options.wait ?? ((ms: number) => sleep(ms, undefined, { signal: options.signal }))
   let nextAllowedAt = 0
 
-  async function attempt<T>(query: string, variables: Record<string, string | null>): Promise<T> {
+  async function attempt<T>(query: string, variables: Record<string, string | string[] | null>): Promise<T> {
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
     let response: Response
@@ -144,7 +147,7 @@ export function createGitHubRequest(accessToken: string, options: GitHubClientOp
     return payload.data
   }
 
-  return async <T>(query: string, variables: Record<string, string | null>): Promise<T> => {
+  return async <T>(query: string, variables: Record<string, string | string[] | null>): Promise<T> => {
     for (let retry = 0; ; retry += 1) {
       options.signal?.throwIfAborted()
       const delay = nextAllowedAt - now()

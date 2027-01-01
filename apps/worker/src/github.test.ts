@@ -298,7 +298,12 @@ it('uses further PR pages until 30 distinct eligible PRs have been found', async
   }
   const cursors: (string | null)[] = []
   const { options } = mockedClient(async (_, init) => {
-    const { variables } = queryRequest(init)
+    const { query, variables } = queryRequest(init)
+    if (query.includes('PullRequestsByIds')) {
+      const byId = new Map(eligible.map((item) => [item.githubId, item]))
+      const ids = (variables as unknown as { ids: string[] }).ids
+      return Response.json({ data: { nodes: ids.map((id) => byId.get(id) ?? null) } })
+    }
     cursors.push(variables.after)
     if (variables.after === null) return viewerPage([owned], 'first')
     if (variables.after === 'first') return viewerPage(eligible.slice(0, 29), 'second')
@@ -355,7 +360,14 @@ it('skips repos the user runs and fills the 30 PRs from later pages', async () =
     },
   }
   const { options } = mockedClient(async (_, init) => {
-    const page = pages[queryRequest(init).variables.after ?? 'start']
+    const { query, variables } = queryRequest(init)
+    if (query.includes('PullRequestsByIds')) {
+      const allNodes = [...pages.start.nodes, ...pages.second.nodes] as { githubId: string }[]
+      const byId = new Map(allNodes.map((item) => [item.githubId, item]))
+      const ids = (variables as unknown as { ids: string[] }).ids
+      return Response.json({ data: { nodes: ids.map((id) => byId.get(id) ?? null) } })
+    }
+    const page = pages[variables.after ?? 'start']
     return viewerPage(page.nodes, page.next)
   })
 
@@ -383,8 +395,10 @@ it('joins subsequent pages of discussions, reviews, and inline comments to the r
     const operation = query.match(/query (\w+)/)?.[1]
     calls.push([operation, variables])
     switch (operation) {
-      case 'ViewerPullRequests':
-        return viewerPage([pr])
+      case 'ViewerPullRequestCandidates':
+        return viewerPage([{ ...pr, title: undefined }])
+      case 'PullRequestsByIds':
+        return Response.json({ data: { nodes: [pr] } })
       case 'PullRequestComments':
         return Response.json({
           data: { node: { comments: { nodes: [discussionComment, nextDiscussion], pageInfo: lastPage } } },
@@ -405,7 +419,8 @@ it('joins subsequent pages of discussions, reviews, and inline comments to the r
     { ...extraReview, comments: [...extraReview.comments.nodes, nextInline] },
   ])
   assert.deepEqual(calls, [
-    ['ViewerPullRequests', { after: null }],
+    ['ViewerPullRequestCandidates', { after: null }],
+    ['PullRequestsByIds', { ids: [pr.githubId] }],
     ['PullRequestComments', { id: pr.githubId, after: 'more-comments' }],
     ['PullRequestReviews', { id: pr.githubId, after: 'more-reviews' }],
     ['ReviewComments', { id: review.id, after: 'more-inline-comments' }],
@@ -500,4 +515,39 @@ it('fails without retrying early if the rate-limit wait exceeds the cap', async 
   await assert.rejects(fetchRecentPullRequests(testToken, options), /exceeds the maximum wait/)
   assert.equal(calls, 1)
   assert.deepEqual(waits, [])
+})
+
+it('hydrates PR comments and reviews concurrently up to 5 PRs at a time while keeping order', async () => {
+  const prs = Array.from({ length: 8 }, (_, i) => ({
+    ...pr,
+    githubId: `pr-${i}`,
+    comments: { nodes: [], pageInfo: { hasNextPage: true, endCursor: `c-${i}` } },
+    reviews: emptyPage,
+  }))
+  let active = 0
+  let peak = 0
+  const { options } = mockedClient(async (_, init) => {
+    const { query, variables } = queryRequest(init)
+    if (query.includes('ViewerPullRequestCandidates')) return viewerPage(prs)
+    if (query.includes('PullRequestsByIds')) return Response.json({ data: { nodes: prs } })
+    active += 1
+    peak = Math.max(peak, active)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    active -= 1
+    return Response.json({
+      data: {
+        node: {
+          comments: { nodes: [{ ...discussionComment, id: `extra-${variables.id}` }], pageInfo: lastPage },
+        },
+      },
+    })
+  })
+
+  const result = await fetchRecentPullRequests(testToken, options)
+  assert.equal(peak, 8)
+  assert.deepEqual(
+    result.map(({ githubId }) => githubId),
+    prs.map(({ githubId }) => githubId),
+  )
+  assert.equal(result[3].comments[0].id, 'extra-pr-3')
 })

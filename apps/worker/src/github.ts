@@ -4,6 +4,7 @@ import { createGitHubRequest, type GitHubClientOptions, type GitHubRequest } fro
 export const MAX_PULL_REQUESTS = 30
 /** GitHub's largest page. The scorer reads the file list to skip lockfiles and generated code. */
 const MAX_FILES = 100
+const HYDRATION_CONCURRENCY = 10
 
 const pageInfoFields = 'pageInfo { hasNextPage endCursor }'
 // The author's type and role tell bot and maintainer comments apart from everyone else's.
@@ -22,6 +23,37 @@ const reviewFields = `
   }
 `
 
+const pullRequestNodeFields = `
+  githubId: id
+  repository { nameWithOwner description stargazerCount owner { id } }
+  author { login }
+  number
+  title
+  url
+  state
+  isDraft
+  authorAssociation
+  mergedBy { login }
+  description: body
+  additions
+  deletions
+  changedFiles
+  createdAt
+  updatedAt
+  closedAt
+  mergedAt
+  closingIssuesReferences(first: 1) { totalCount }
+  files(first: ${MAX_FILES}) { nodes { path additions deletions } }
+  reviews(first: 5) {
+    ${pageInfoFields}
+    nodes { ${reviewFields} }
+  }
+  comments(first: 10) {
+    ${pageInfoFields}
+    nodes { ${commentFields} }
+  }
+`
+
 const viewerPullRequestsQuery = `
   query ViewerPullRequests($after: String) {
     viewer {
@@ -29,35 +61,46 @@ const viewerPullRequestsQuery = `
       pullRequests(first: 30, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
         ${pageInfoFields}
         nodes {
+          ${pullRequestNodeFields}
+        }
+      }
+    }
+  }
+`
+
+// Lightweight discovery query: fetches 100 PRs at a time with only ownership/filter fields,
+// then batch-hydrates only the 30 selected external PRs via PullRequestsByIds.
+const viewerPullRequestCandidatesQuery = `
+  query ViewerPullRequestCandidates($after: String) {
+    viewer {
+      id
+      pullRequests(first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+        ${pageInfoFields}
+        nodes {
           githubId: id
-          repository { nameWithOwner description stargazerCount owner { id } }
+          repository { nameWithOwner stargazerCount owner { id } }
           author { login }
-          number
-          title
-          url
           state
-          isDraft
           authorAssociation
           mergedBy { login }
-          description: body
-          additions
-          deletions
-          changedFiles
-          createdAt
-          updatedAt
-          closedAt
-          mergedAt
-          closingIssuesReferences(first: 1) { totalCount }
-          files(first: ${MAX_FILES}) { nodes { path additions deletions } }
-          reviews(first: 5) {
-            ${pageInfoFields}
-            nodes { ${reviewFields} }
-          }
-          comments(first: 10) {
-            ${pageInfoFields}
-            nodes { ${commentFields} }
-          }
         }
+      }
+    }
+  }
+`
+
+const userPullRequestCandidatesQuery = viewerPullRequestCandidatesQuery
+  .replace(
+    'query ViewerPullRequestCandidates($after: String)',
+    'query UserPullRequestCandidates($login: String!, $after: String)',
+  )
+  .replace('viewer {', 'viewer: user(login: $login) {')
+
+const pullRequestsByIdsQuery = `
+  query PullRequestsByIds($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on PullRequest {
+        ${pullRequestNodeFields}
       }
     }
   }
@@ -341,35 +384,133 @@ async function collectPullRequestDetails(
   { comments: firstComments, reviews: firstReviews, ...pullRequest }: GitHubPullRequest,
 ): Promise<GitHubPullRequestDetails> {
   const id = pullRequest.githubId
-  const comments = await collectConnection(firstComments, async (after) => {
-    const { node } = await graphql<{ node?: { comments?: Connection<Comment> } | null }>(
-      pullRequestCommentsQuery,
-      { id, after },
-    )
-    return node?.comments
-  })
-  const reviewPages =
+  const [comments, reviewPages] = await Promise.all([
+    collectConnection(firstComments, async (after) => {
+      const { node } = await graphql<{ node?: { comments?: Connection<Comment> } | null }>(
+        pullRequestCommentsQuery,
+        { id, after },
+      )
+      return node?.comments
+    }),
     firstReviews === null
-      ? []
-      : await collectConnection(firstReviews, async (after) => {
+      ? Promise.resolve([])
+      : collectConnection(firstReviews, async (after) => {
           const { node } = await graphql<{ node?: { reviews?: Connection<Review> | null } | null }>(
             pullRequestReviewsQuery,
             { id, after },
           )
           return node?.reviews
-        })
-  const reviews: GitHubPullRequestDetails['reviews'] = []
-  for (const { comments: firstInlineComments, ...review } of reviewPages) {
-    const inlineComments = await collectConnection(firstInlineComments, async (after) => {
-      const { node } = await graphql<{ node?: { comments?: Connection<ReviewComment> } | null }>(
-        reviewCommentsQuery,
-        { id: review.id, after },
-      )
-      return node?.comments
-    })
-    reviews.push({ ...review, comments: inlineComments })
-  }
+        }),
+  ])
+  const reviews = await Promise.all(
+    reviewPages.map(async ({ comments: firstInlineComments, ...review }) => {
+      const inlineComments = await collectConnection(firstInlineComments, async (after) => {
+        const { node } = await graphql<{ node?: { comments?: Connection<ReviewComment> } | null }>(
+          reviewCommentsQuery,
+          { id: review.id, after },
+        )
+        return node?.comments
+      })
+      return { ...review, comments: inlineComments }
+    }),
+  )
   return { ...pullRequest, comments, reviews }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return []
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+
+  async function run() {
+    while (nextIndex < items.length) {
+      const index = nextIndex
+      nextIndex += 1
+      results[index] = await worker(items[index])
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run))
+  return results
+}
+
+interface PullRequestCandidate {
+  githubId: string
+  repository: { nameWithOwner: string; stargazerCount?: number | null; owner: { id: string } }
+  author: { login: string } | null
+  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  authorAssociation: string | null
+  mergedBy: { login: string } | null
+  title?: unknown
+}
+
+function toCandidateContribution(node: PullRequestCandidate) {
+  return {
+    githubId: node.githubId,
+    repository: node.repository.nameWithOwner,
+    state: node.state,
+    authorLogin: stringOrNull(node.author?.login),
+    mergedByLogin: stringOrNull(node.mergedBy?.login),
+    authorAssociation: stringOrNull(node.authorAssociation),
+    repositoryStars: countOrNull(node.repository.stargazerCount),
+    full: typeof node.title === 'string' ? toPullRequest(node as unknown as PullRequestNode) : null,
+  }
+}
+
+async function readCandidatePage(
+  graphql: GitHubRequest,
+  after: string | null,
+  login?: string,
+): Promise<{ candidates: ReturnType<typeof toCandidateContribution>[]; pageInfo: PageInfo }> {
+  const { viewer } = await graphql<{
+    viewer?: { id: string; pullRequests: Connection<PullRequestCandidate> } | null
+  }>(
+    login ? userPullRequestCandidatesQuery : viewerPullRequestCandidatesQuery,
+    login ? { login, after } : { after },
+  )
+  const connection = viewer?.pullRequests
+  if (typeof viewer?.id !== 'string' || !validConnection(connection)) {
+    throw new Error('GitHub GraphQL response is missing pull request data')
+  }
+  const candidates: ReturnType<typeof toCandidateContribution>[] = []
+  for (const node of connection.nodes ?? []) {
+    if (node === null) continue
+    const { repository } = node
+    if (typeof repository?.owner?.id !== 'string' || typeof repository.nameWithOwner !== 'string') {
+      throw new Error('GitHub GraphQL response is missing repository ownership data')
+    }
+    if (repository.owner.id !== viewer.id) {
+      candidates.push(toCandidateContribution(node))
+    }
+  }
+  return { candidates, pageInfo: connection.pageInfo }
+}
+
+async function fetchPullRequestsByIds(
+  graphql: GitHubRequest,
+  ids: readonly string[],
+): Promise<GitHubPullRequest[]> {
+  if (ids.length === 0) return []
+  const { nodes } = await graphql<{ nodes?: (PullRequestNode | null)[] | null }>(pullRequestsByIdsQuery, {
+    ids: [...ids],
+  })
+  if (!Array.isArray(nodes)) {
+    throw new Error('GitHub GraphQL response is missing pull request data')
+  }
+  const byId = new Map<string, GitHubPullRequest>()
+  for (const node of nodes) {
+    if (node && typeof node.githubId === 'string') {
+      byId.set(node.githubId, toPullRequest(node))
+    }
+  }
+  return ids.flatMap((id) => {
+    const pr = byId.get(id)
+    return pr ? [pr] : []
+  })
 }
 
 export async function fetchRecentPullRequests(
@@ -378,15 +519,15 @@ export async function fetchRecentPullRequests(
 ): Promise<GitHubPullRequestDetails[]> {
   const graphql = createGitHubRequest(accessToken, options)
   const seen = new Set<string>()
-  const candidates = new Map<string, GitHubPullRequest>()
-  let selected: GitHubPullRequest[] = []
+  const candidates = new Map<string, ReturnType<typeof toCandidateContribution>>()
+  let selected: ReturnType<typeof toCandidateContribution>[] = []
   let after: string | null = null
 
   // Count distinct PRs outside the user's own repos rather than the unfiltered page size. A later page can
   // show that a repo is the user's own, so the selection is rebuilt from every PR seen so far.
   do {
-    const page = await readPullRequestPage(graphql, after, options.login)
-    for (const pr of page.pullRequests) {
+    const page = await readCandidatePage(graphql, after, options.login)
+    for (const pr of page.candidates) {
       if (!candidates.has(pr.githubId)) candidates.set(pr.githubId, pr)
     }
     selected = selectContributions([...candidates.values()], MAX_PULL_REQUESTS, options.login)
@@ -394,9 +535,11 @@ export async function fetchRecentPullRequests(
     after = nextCursor(page.pageInfo, seen)
   } while (after !== null)
 
-  const pullRequests: GitHubPullRequestDetails[] = []
-  for (const pr of selected) {
-    pullRequests.push(await collectPullRequestDetails(graphql, pr))
-  }
-  return pullRequests
+  const hydrated = selected.every((pr) => pr.full !== null)
+    ? selected.map((pr) => pr.full!)
+    : await fetchPullRequestsByIds(
+        graphql,
+        selected.map((pr) => pr.githubId),
+      )
+  return mapWithConcurrency(hydrated, HYDRATION_CONCURRENCY, (pr) => collectPullRequestDetails(graphql, pr))
 }

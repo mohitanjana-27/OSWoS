@@ -8,7 +8,7 @@ import TierGallery from '../components/TierGallery'
 import Visitors from '../components/Visitors'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
-const pollIntervalMs = 2_000
+const pollIntervalMs = 1_000
 const usernamePattern = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i
 
 const statusMessage: Record<ScanStatus, string> = {
