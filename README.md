@@ -13,7 +13,7 @@ Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, 
 
 ## Run Locally (Quick Start)
 
-Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
+Prerequisites: **Node.js 22+** and **Docker** (for Postgres and Redis).
 
 1. **Install dependencies:**
 
@@ -21,33 +21,29 @@ Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
    npm install
    ```
 
-2. **Create `.env` and fill in your tokens:**
+2. **Create `.env` and add your GitHub token:**
 
    ```bash
    cp .env.example .env
    ```
 
-   Minimum values to set in `.env`:
-   - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
-   - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
-   - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
-   - _(Optional AI judge)_ `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
+   Create a fine-grained GitHub token (**Public repositories → Read-only**) and set `GITHUB_TOKEN=...` in `.env`. All other local values in `.env.example` already work out of the box with Docker.
+   - _(Optional AI judge)_ Set `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`).
 
-3. **Create the database, start Redis, and run migrations:**
+3. **Start Postgres + Redis and apply migrations:**
 
    ```bash
-   createdb oswos             # once, if the database doesn't exist yet
-   docker compose up -d redis # starts Redis on 127.0.0.1:6380
-   npm run db:migrate         # applies all SQL migrations
+   docker compose up -d
+   npm run db:migrate
    ```
 
-4. **Start the API, worker, and web app in 3 separate terminals:**
+4. **Start the web app, API, and worker together:**
 
    ```bash
-   npm run dev:api     # http://localhost:3000
-   npm run dev:worker  # background PR scanner & scorer
-   npm run dev         # http://localhost:5173
+   npm run dev:all
    ```
+
+   _(Or run `npm run dev:api`, `npm run dev:worker`, and `npm run dev` in 3 separate terminals.)_
 
 5. Open **http://localhost:5173** in your browser and enter any GitHub username.
 
