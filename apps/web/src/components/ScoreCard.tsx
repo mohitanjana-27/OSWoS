@@ -62,6 +62,8 @@ export default function ScoreCard({
   const { profile, score, tier, roast, metrics } = result
 
   const ranked = result.ranked !== false
+  const noEligiblePrs = metrics?.prCount === 0
+  const showScore = ranked || (metrics?.prCount ?? 0) > 0
   const cap = metrics?.cap
   const avatarUrl =
     profile.platform === 'github'
@@ -78,8 +80,9 @@ export default function ScoreCard({
       <p className="mt-4 text-sm uppercase">{profile.platform}</p>
       <h2 className="mt-2 font-pixel text-base leading-normal break-all">@{profile.username}</h2>
 
-      {ranked ? (
+      {showScore ? (
         <>
+          {!ranked && <p className="mt-4 text-sm uppercase text-zinc-400">Provisional score</p>}
           <div className="my-6 font-pixel text-6xl" style={{ color: tierColor(tier) }}>
             {score}
             <span className="text-lg text-zinc-400">/100</span>
@@ -89,17 +92,21 @@ export default function ScoreCard({
             <div className="h-full" style={{ width: `${score}%`, backgroundColor: tierColor(tier) }} />
           </div>
 
-          <TierBadge tier={tier} />
+          {ranked && <TierBadge tier={tier} />}
         </>
+      ) : noEligiblePrs ? (
+        <div className="mt-6">
+          <TierBadge tier={tier} color="var(--color-shame)" />
+        </div>
       ) : (
         <p className="my-6 font-pixel text-base leading-normal text-zinc-400 uppercase">Not enough data</p>
       )}
-      <p className="mt-4 text-lg">“{roast}”</p>
+      <p className={`mt-4 text-lg${noEligiblePrs ? ' text-shame' : ''}`}>“{roast}”</p>
       <p className="mt-2 text-sm text-zinc-400">
         {ranked
           ? tier.description
-          : metrics?.prCount === 0
-            ? 'No PRs to judge yet, so this profile is not ranked or shown on the Wall.'
+          : noEligiblePrs
+            ? '0 eligible PRs found. This profile is unranked.'
             : `Fewer than ${MIN_RANKED_VERDICTS} of these PRs were merged by someone else, closed, or left open for a month, so this profile is not ranked or shown on the Wall.`}
       </p>
 
@@ -110,7 +117,7 @@ export default function ScoreCard({
             <span>{metrics.mergedCount} merged</span>
             <span>{metrics.uniqueRepos} repos</span>
           </div>
-          {ranked && (
+          {showScore && (
             <ul className="space-y-2.5">
               {SCORE_COMPONENTS.map(({ key, label, max }) => {
                 const value = metrics.breakdown[key]
@@ -134,13 +141,13 @@ export default function ScoreCard({
               })}
             </ul>
           )}
-          {ranked && cap && (
+          {showScore && cap && (
             <p className="mt-4 text-sm text-shame">
               Capped at {cap.limit}
               {metrics.rawScore !== undefined && ` (from ${metrics.rawScore})`}: {cap.reason}.
             </p>
           )}
-          {ranked &&
+          {showScore &&
             (metrics.judge?.mode === 'on' ? (
               <JudgeNotes judge={metrics.judge} />
             ) : (
