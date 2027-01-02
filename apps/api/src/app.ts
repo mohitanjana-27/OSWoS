@@ -36,7 +36,7 @@ export interface AppDeps {
 
   allowScan?: (c: Context) => boolean
   results: ResultService
-  getLeaderboard: (options: { limit: number }) => Promise<LeaderboardResponse['entries']>
+  getLeaderboard: (options: { limit: number }) => Promise<LeaderboardResponse>
 }
 
 function toAuthUser(user: SessionResult['user']): AuthUser | null {
@@ -179,7 +179,7 @@ export function createApp(deps: AppDeps): Hono {
     }
 
     const limit = Math.min(requestedLimit, maxLeaderboardLimit)
-    const body: LeaderboardResponse = { entries: await deps.getLeaderboard({ limit }) }
+    const body = await deps.getLeaderboard({ limit })
     return c.json(body, 200)
   })
 

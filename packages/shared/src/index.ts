@@ -192,8 +192,13 @@ export interface LeaderboardEntry extends ScoreResult {
   rank: number
 }
 
+export interface ProvisionalLeaderboardEntry extends ScoreResult {
+  prCount: number
+}
+
 export interface LeaderboardResponse {
   entries: LeaderboardEntry[]
+  provisional: ProvisionalLeaderboardEntry[]
 }
 
 export interface HealthResponse {

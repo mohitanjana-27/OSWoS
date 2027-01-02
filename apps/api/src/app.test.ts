@@ -386,7 +386,7 @@ describe('GET /api/wall', () => {
       }
 
       await t.test('returns an empty list without a session', async () => {
-        assert.deepEqual(await readWall(), { entries: [] })
+        assert.deepEqual(await readWall(), { entries: [], provisional: [] })
       })
 
       await pool.query(`INSERT INTO "user" (id, name, email, "githubUsername") VALUES
@@ -444,7 +444,7 @@ describe('GET /api/wall', () => {
 
       await t.test('exposes only public fields and excludes sensitive fixture values', async () => {
         const body = await readWall()
-        assert.deepEqual(Object.keys(body), ['entries'])
+        assert.deepEqual(Object.keys(body), ['entries', 'provisional'])
         assert.equal(body.entries.length, 3)
         for (const entry of body.entries) {
           assert.deepEqual(Object.keys(entry).sort(), ['profile', 'rank', 'roast', 'score', 'tier'])
@@ -462,16 +462,22 @@ describe('GET /api/wall', () => {
         }
       })
 
-      await t.test('hides profiles whose latest score is unranked and keeps stored tiers', async () => {
-        await pool.query(
-          `INSERT INTO profiles (id, github_username) VALUES ('private-id-5', 'thin'), ('private-id-6', 'legacy')`,
-        )
-        await pool.query(`WITH fixtures (id, user_id, scored_at, score, tier_id, ranked) AS (
+      await t.test(
+        'separates provisional profiles, excludes zero-PR scores, and keeps stored tiers',
+        async () => {
+          await pool.query(
+            `INSERT INTO profiles (id, github_username) VALUES
+            ('private-id-5', 'thin'), ('private-id-6', 'legacy'),
+            ('private-id-7', 'empty'), ('private-id-8', 'early')`,
+          )
+          await pool.query(`WITH fixtures (id, user_id, scored_at, score, tier_id, ranked, pr_count) AS (
           VALUES
-            ('00000000-0000-0000-0000-000000000007'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-01 00:00:00+00', 30, 'tutorial-hell', true),
-            ('00000000-0000-0000-0000-000000000008'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-02 00:00:00+00', 50, 'slop-master', false),
+            ('00000000-0000-0000-0000-000000000007'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-01 00:00:00+00', 30, 'tutorial-hell', true, 3),
+            ('00000000-0000-0000-0000-000000000008'::uuid, 'private-id-5', TIMESTAMPTZ '2026-01-02 00:00:00+00', 50, 'slop-master', false, 2),
             -- Stored when 62 still fell in the Slop Master range.
-            ('00000000-0000-0000-0000-000000000009'::uuid, 'private-id-6', TIMESTAMPTZ '2026-01-01 00:00:00+00', 62, 'slop-master', true)
+            ('00000000-0000-0000-0000-000000000009'::uuid, 'private-id-6', TIMESTAMPTZ '2026-01-01 00:00:00+00', 62, 'slop-master', true, 3),
+            ('00000000-0000-0000-0000-000000000010'::uuid, 'private-id-7', TIMESTAMPTZ '2026-01-01 00:00:00+00', 0, 'npc', false, 0),
+            ('00000000-0000-0000-0000-000000000011'::uuid, 'private-id-8', TIMESTAMPTZ '2026-01-01 00:00:00+00', 40, 'tutorial-hell', false, 1)
         ), completed_scans AS (
           INSERT INTO scans (id, user_id, status, created_at, finished_at, dispatch_expires_at)
           SELECT id, user_id, 'done', scored_at, scored_at, NULL FROM fixtures
@@ -480,24 +486,45 @@ describe('GET /api/wall', () => {
         INSERT INTO scan_scores (
           scan_id, user_id, score, tier_id, roast, pr_count, metrics, created_at, scoring_version, ranked
         )
-        SELECT id, user_id, score, tier_id, 'Fixture verdict', 3, '{}'::jsonb, scored_at, 2, ranked
+        SELECT id, user_id, score, tier_id, 'Fixture verdict', pr_count, '{}'::jsonb, scored_at, 2, ranked
         FROM fixtures JOIN completed_scans USING (id)`)
 
-        const { entries } = await readWall()
+          const { entries, provisional } = await readWall()
 
-        assert.deepEqual(
-          entries.map(({ profile }) => profile.username),
-          ['alpha', 'zulu', 'legacy', 'rescanned'],
-        )
-        assert.equal(entries.find(({ profile }) => profile.username === 'legacy')?.tier.id, 'slop-master')
+          assert.deepEqual(
+            entries.map(({ profile }) => profile.username),
+            ['alpha', 'zulu', 'legacy', 'rescanned'],
+          )
+          assert.equal(entries.find(({ profile }) => profile.username === 'legacy')?.tier.id, 'slop-master')
+          assert.deepEqual(provisional, [
+            {
+              profile: { platform: 'github', username: 'early' },
+              score: 40,
+              tier: tierForScore(40),
+              roast: 'Fixture verdict',
+              prCount: 1,
+            },
+            {
+              profile: { platform: 'github', username: 'thin' },
+              score: 50,
+              tier: tierForScore(50),
+              roast: 'Fixture verdict',
+              prCount: 2,
+            },
+          ])
+          assert.deepEqual(await readWall('?limit=1'), {
+            entries: entries.slice(0, 1),
+            provisional: provisional.slice(0, 1),
+          })
 
-        const results = createResultService(pool)
-        const thin = await results.findLatestByGitHubUsername('THIN')
-        assert.equal(thin?.score, 50)
-        assert.equal(thin?.ranked, false)
-        assert.equal((await results.findLatestByGitHubUsername('legacy'))?.tier.id, 'slop-master')
-        assert.equal((await results.findLatestByUserId('private-id-2'))?.ranked, true)
-      })
+          const results = createResultService(pool)
+          const thin = await results.findLatestByGitHubUsername('THIN')
+          assert.equal(thin?.score, 50)
+          assert.equal(thin?.ranked, false)
+          assert.equal((await results.findLatestByGitHubUsername('legacy'))?.tier.id, 'slop-master')
+          assert.equal((await results.findLatestByUserId('private-id-2'))?.ranked, true)
+        },
+      )
 
       await t.test('applies smaller limits and caps the default and oversized limits at 100', async () => {
         await pool.query(`WITH extra_users AS (
@@ -519,7 +546,10 @@ describe('GET /api/wall', () => {
         const defaultResponse = await readWall()
         assert.equal(defaultResponse.entries.length, 100)
         assert.equal(defaultResponse.entries[99].rank, 100)
-        assert.deepEqual(await readWall('?limit=2'), { entries: defaultResponse.entries.slice(0, 2) })
+        assert.deepEqual(await readWall('?limit=2'), {
+          entries: defaultResponse.entries.slice(0, 2),
+          provisional: defaultResponse.provisional,
+        })
         assert.deepEqual(await readWall('?limit=101'), defaultResponse)
       })
     },
