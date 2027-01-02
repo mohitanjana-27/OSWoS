@@ -61,7 +61,6 @@ function kindRoast(
   }
 }
 
-/** Picks the roast from the most specific evidence, quoting the profile's own numbers. */
 export function pickRoast({
   stats,
   draftCount,

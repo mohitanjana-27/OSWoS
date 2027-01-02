@@ -33,36 +33,32 @@ export interface ComputedScore {
   score: number
   tier: Tier
   roast: string
-  /** False when too few PRs have a verdict to rank the profile. */
+
   ranked: boolean
   metrics: ScoreMetrics
 }
 
 export interface ScoreJudge {
   mode: 'shadow' | 'on'
-  /** Model and question set, e.g. "jev-1.16.0/q1". */
+
   version: string
-  /** Jev's stored answers, by GitHub PR ID. PRs without answers are scored by the rules alone. */
+
   judgments: ReadonlyMap<string, PrJudgment>
 }
 
 export interface ScoreOptions {
-  /** Login of the scanned user, used when a PR has no author login. */
   username?: string | null
-  /** Scoring time in milliseconds. Defaults to now. */
+
   now?: number
-  /** Jev's answers. Without them the score is rules-only. */
+
   judge?: ScoreJudge | null
 }
 
 type Parts = Record<keyof ScoreBreakdown, number>
 
-// Every average is pulled toward PRIOR as if PRIOR_WEIGHT typical PRs were added.
-// One perfect PR then earns (1 + 1.5) / (1 + 3) = 0.63 of a component instead of all of it.
 const PRIOR = 0.5
 const PRIOR_WEIGHT = 3
-// In the substance average a PR weighs from 0.5 (empty) to 1 (about 60 lines or more), in step with its
-// substance. Extra small fixes barely lower the average, and adding lines to a small PR never does.
+
 const MIN_SUBSTANCE_WEIGHT = 0.5
 const BREADTH_SCALE = 2
 const VOLUME_SCALE = 6
@@ -71,12 +67,10 @@ function shrink(sum: number, weight: number): number {
   return (sum + PRIOR * PRIOR_WEIGHT) / (weight + PRIOR_WEIGHT)
 }
 
-/** Grows from 0 toward 1, with each extra unit adding less than the one before. */
 function saturate(value: number, scale: number): number {
   return 1 - Math.exp(-value / scale)
 }
 
-/** Each component as a share of its maximum, from 0 to 1. */
 function componentShares(signals: PullRequestSignals[]): Parts {
   let accepted = 0
   let verdictWeight = 0
@@ -101,7 +95,7 @@ function componentShares(signals: PullRequestSignals[]): Parts {
       review += pr.reviewOutcome
       reviewedPrs += 1
     }
-    // Reach only counts work that someone else merged, outside practice repositories.
+
     if (pr.verdict?.accepted === 1 && !pr.practiceRepo) {
       volume += pr.substance
       acceptedRepos.set(pr.repository, Math.max(acceptedRepos.get(pr.repository) ?? 0, pr.repoWeight))
@@ -120,7 +114,6 @@ function componentShares(signals: PullRequestSignals[]): Parts {
   }
 }
 
-/** Rounds each part so that the parts add up to the rounded total (largest remainder method). */
 export function roundParts(parts: Parts): Parts {
   const keys = SCORE_COMPONENTS.map(({ key }) => key)
   const rounded = Object.fromEntries(keys.map((key) => [key, Math.floor(parts[key])])) as Parts
@@ -147,7 +140,6 @@ interface Evaluation {
   score: number
 }
 
-/** Scores PRs that are not drafts: components, flags and caps. */
 function evaluate(signals: PullRequestSignals[]): Evaluation {
   const stats = summarizeProfile(signals)
   const flags = detectFlags(stats)
@@ -215,11 +207,11 @@ export function scorePullRequests(
   { username, now = Date.now(), judge = null }: ScoreOptions = {},
 ): ComputedScore {
   const all = pullRequests.map((pr) => extractSignals(pr, { username, now }))
-  // Drafts are unfinished, so they are not judged.
+
   const signals = all.filter((pr) => !pr.draft)
   const draftCount = all.length - signals.length
   const rules = evaluate(signals)
-  // Jev's answers never change a verdict, so ranking always follows the rules.
+
   const ranked = rules.stats.verdictCount >= MIN_RANKED_VERDICTS
 
   function finish(
@@ -256,7 +248,7 @@ export function scorePullRequests(
     return judgment ? applyJudgment(pr, judgment) : { signals: pr, evidence: [] }
   })
   const hybrid = evaluate(judged.map(({ signals: pr }) => pr))
-  // Answers can be wrong, so they may move the score only so far from what the rules found.
+
   const hybridScore = Math.min(
     rules.score + JUDGE_SCORE_LIMIT,
     Math.max(rules.score - JUDGE_SCORE_LIMIT, hybrid.score),
@@ -277,7 +269,7 @@ export function scorePullRequests(
       return judgment ? [judgment] : []
     }),
   )
-  // Shadow mode records what the hybrid score would be, but keeps the rules-only score.
+
   return judge.mode === 'on'
     ? finish(hybrid, hybridScore, summary, dominantKind)
     : finish(rules, rules.score, summary)

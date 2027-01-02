@@ -3,7 +3,6 @@ import { TIER_ART } from '../lib/tierArt'
 import type { Tier } from '../types'
 import Sprite from './Sprite'
 
-// Inner portrait window of the 60x72 tier sprite frames (x: 13..46, y: 22..57).
 const PORTRAIT_WINDOW_STYLE = {
   left: '21.67%',
   top: '30.56%',

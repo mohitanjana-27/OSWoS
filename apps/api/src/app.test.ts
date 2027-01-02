@@ -105,7 +105,7 @@ describe('GET /api/me', () => {
             image: 'https://avatars.githubusercontent.com/u/583231',
             githubId: 583231,
             githubUsername: 'octocat',
-            // Simulate extra fields that must never leak to clients.
+
             ...({
               email: 'octocat@example.com',
               accessToken: 'gho_secret',
@@ -484,7 +484,7 @@ describe('GET /api/wall', () => {
         FROM fixtures JOIN completed_scans USING (id)`)
 
         const { entries } = await readWall()
-        // The older ranked score must not stand in for the newer unranked one.
+
         assert.deepEqual(
           entries.map(({ profile }) => profile.username),
           ['alpha', 'zulu', 'legacy', 'rescanned'],

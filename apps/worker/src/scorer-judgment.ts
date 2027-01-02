@@ -1,12 +1,6 @@
 import type { JudgeEvidence, JudgeSignal } from '@oswos/shared'
 import { hygieneFrom, type PullRequestSignals } from './scorer-signals.js'
 
-/**
- * Folds Jev's answers about one PR into the rules' measurements of it. Pure, so stored answers always give the
- * same result. Only confident answers count. An answer may lower a measurement on its own, but raising one needs
- * the code's own data to agree.
- */
-
 export const CHANGE_KINDS = [
   'typo_or_wording',
   'formatting',
@@ -31,10 +25,9 @@ export const MAINTAINER_RESPONSES = [
 ] as const
 export type MaintainerResponse = (typeof MAINTAINER_RESPONSES)[number]
 
-/** Jev's answers about one PR. A missing field means the question was not asked or its answer was malformed. */
 export interface PrJudgment {
   changeKind?: { probabilities: Partial<Record<ChangeKind, number>>; anyFits: number | null }
-  /** The probability-weighted level, from 0 (explains nothing) to 3 (what changed and why), and its confidence. */
+
   explainsChange?: { score: number; confidence: number }
   templateOnly?: number
   unsupportedClaims?: number
@@ -42,17 +35,15 @@ export interface PrJudgment {
   practiceRepo?: number
 }
 
-/** A yes/no answer counts as yes above 0.7 and as no below 0.3, as TypeSafe suggests. In between, it is unsure. */
 export const NOUL_YES = 0.7
 export const NOUL_NO = 0.3
-/** A choice counts when its top option has at least this probability. */
+
 export const CHOICE_MIN = 0.6
-/** A score counts at or above this confidence. */
+
 export const SCORE_MIN_CONFIDENCE = 0.5
-/** The highest level of the explains-change score. */
+
 export const EXPLAINS_CHANGE_MAX = 3
 
-// How much of its line-based substance each kind of change keeps.
 const KIND_SUBSTANCE: Record<ChangeKind, number> = {
   typo_or_wording: 0.3,
   formatting: 0.3,
@@ -71,18 +62,18 @@ const TRIVIAL_KINDS: ReadonlySet<ChangeKind> = new Set([
   'dependency_bump',
   'merge_noise',
 ])
-/** Jev may call a PR trivial only when the code agrees it is fairly small. */
+
 const TRIVIAL_KIND_MAX_LINES = 50
-/** A small bug fix that links an issue and that someone else merged keeps at least this much substance. */
+
 const SMALL_FIX_SUBSTANCE = 0.6
 const PRACTICE_REPO_SUBSTANCE = 0.5
 const UNSUPPORTED_CLAIMS_HYGIENE = 0.5
-/** A description judged this much worse than its length suggests is reported as vague. */
+
 const VAGUE_DROP = 0.25
 
 export interface JudgedSignals {
   signals: PullRequestSignals
-  /** What the answers changed, for the score card. */
+
   evidence: JudgeSignal[]
 }
 
@@ -102,7 +93,6 @@ export interface DominantChangeKind {
   total: number
 }
 
-/** Returns the most common confident PR change kind when a clear pattern exists. */
 export function dominantChangeKind(judgments: readonly PrJudgment[]): DominantChangeKind | null {
   const counts = new Map<ChangeKind, number>()
   let total = 0
@@ -140,7 +130,6 @@ export function applyJudgment(rules: PullRequestSignals, judgment: PrJudgment): 
   const kinds = judgment.changeKind
   const kind = top(kinds?.probabilities)
   if (kinds && kind && kind.p >= CHOICE_MIN && (kinds.anyFits ?? 1) >= NOUL_NO) {
-    // Weigh every kind by its probability, so a split answer moves the score less than a clear one.
     let total = 0
     let kept = 0
     for (const [name, p] of Object.entries(kinds.probabilities) as [ChangeKind, number][]) {
@@ -171,7 +160,7 @@ export function applyJudgment(rules: PullRequestSignals, judgment: PrJudgment): 
     evidence.push('untouched-template')
   } else if (judgment.explainsChange && judgment.explainsChange.confidence >= SCORE_MIN_CONFIDENCE) {
     const judged = Math.min(1, Math.max(0, judgment.explainsChange.score / EXPLAINS_CHANGE_MAX))
-    // Only lowers. The author writes the description, so nothing in code can confirm a better rating.
+
     if (judged < descriptionScore) descriptionScore = judged
     if (rules.descriptionScore - descriptionScore >= VAGUE_DROP) evidence.push('vague-description')
   }
@@ -228,7 +217,6 @@ const EVIDENCE_LABELS: Record<JudgeSignal, (n: number) => string> = {
 const EVIDENCE_ORDER = Object.keys(EVIDENCE_LABELS) as JudgeSignal[]
 const EVIDENCE_EXAMPLES = 5
 
-/** Groups what the answers changed into one line per signal, with a few example PRs. */
 export function summarizeEvidence(judged: readonly JudgedSignals[]): JudgeEvidence[] {
   const bySignal = new Map<JudgeSignal, PullRequestSignals[]>()
   for (const { signals, evidence } of judged) {

@@ -30,8 +30,7 @@ export function createGitHubTokenLoader(pool: pg.Pool, config: GitHubTokenConfig
            AND (a."refreshToken" IS NULL OR a."refreshToken" ~ '^(\\$ba\\$[0-9]+\\$)?[0-9a-fA-F]{80,}$')`,
         [userId],
       )
-      // The worker names the DB account explicitly. Better Auth handles decryption
-      // and refresh internally, using the same credentials as the API.
+
       if (rows.length !== 1) throw new Error()
       const result = await auth.api.getAccessToken({ body: { userId, accountId: rows[0].id } })
       if (!result.accessToken || (result.accessTokenExpiresAt && result.accessTokenExpiresAt <= new Date())) {

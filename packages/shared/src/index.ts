@@ -74,7 +74,6 @@ export interface ScoreBreakdown {
   reviewReception: number
 }
 
-/** Score components in display order, with the most points each one can earn. */
 export const SCORE_COMPONENTS: readonly { key: keyof ScoreBreakdown; label: string; max: number }[] = [
   { key: 'mergeRate', label: 'Merge rate', max: 35 },
   { key: 'reach', label: 'Reach & volume', max: 20 },
@@ -83,22 +82,15 @@ export const SCORE_COMPONENTS: readonly { key: keyof ScoreBreakdown; label: stri
   { key: 'reviewReception', label: 'Review reception', max: 10 },
 ]
 
-/** Bump when the scoring rules change, so stored scores can be recomputed. */
 export const SCORING_VERSION = 4
 
-/** PRs with a verdict needed before a profile is ranked and shown on the Wall. */
 export const MIN_RANKED_VERDICTS = 3
 
 export type ScoreFlagId =
   'typo-farmer' | 'spam-burst' | 'self-merger' | 'ai-boilerplate' | 'maintainer-flagged' | 'practice-repos'
 
-/** The most Jev's answers may move a score away from the rules-only score, in points. */
 export const JUDGE_SCORE_LIMIT = 10
 
-/**
- * off: rules only. shadow: Jev answers each PR and a hybrid score is stored next to the rules-only score,
- * but only the rules-only score is used. on: the hybrid score is the score.
- */
 export type JudgeMode = 'off' | 'shadow' | 'on'
 
 export type JudgeSignal =
@@ -113,35 +105,34 @@ export type JudgeSignal =
 
 export interface JudgeEvidence {
   signal: JudgeSignal
-  /** In plain words, e.g. "3 PRs look like typo, formatting or dependency-only changes". */
+
   label: string
-  /** Up to 5 example PRs. */
+
   prs: { url: string | null; title: string }[]
 }
 
 export interface JudgeSummary {
   mode: 'shadow' | 'on'
-  /** Model and question set, e.g. "jev-1.16.0/q1". */
+
   version: string
-  /** PRs with an answer from Jev. */
+
   judgedPrs: number
   prCount: number
   rulesScore: number
-  /** The hybrid score, within JUDGE_SCORE_LIMIT of the rules-only score. */
+
   hybridScore: number
-  /** The hybrid score before that limit. */
+
   unlimitedScore: number
   evidence: JudgeEvidence[]
 }
 
 export interface ScoreFlag {
   id: ScoreFlagId
-  /** The evidence in plain words, e.g. "18 of 20 PRs change fewer than 10 lines". */
+
   reason: string
 }
 
 export interface ScoreCap {
-  /** The highest score the profile could get while the flag applies. */
   limit: number
   flag: ScoreFlagId
   reason: string
@@ -160,8 +151,7 @@ export interface ScoreMetrics {
   approvedReviews: number
   changesRequestedReviews: number
   breakdown: ScoreBreakdown
-  // Added in scoring version 2. Version 1 scores do not have these fields.
-  /** PRs merged by someone else, closed, or open for more than 30 days. */
+
   verdictCount?: number
   draftCount?: number
   staleOpenCount?: number
@@ -171,11 +161,11 @@ export interface ScoreMetrics {
   linkedIssueCount?: number
   aiMarkerCount?: number
   botReviewCount?: number
-  /** The sum of the breakdown before any cap. */
+
   rawScore?: number
   flags?: ScoreFlag[]
   cap?: ScoreCap | null
-  /** Present when Jev judging was in shadow or on mode for this score. */
+
   judge?: JudgeSummary
 }
 
@@ -189,7 +179,7 @@ export interface ScoreResult {
 export interface StoredScoreResult extends ScoreResult {
   scanId: string
   scoredAt: string
-  /** False when there is too little evidence to rank the profile. Unranked profiles stay off the Wall. */
+
   ranked: boolean
   metrics: ScoreMetrics
 }

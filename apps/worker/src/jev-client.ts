@@ -1,15 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-/**
- * A small client for the Decisions API (Perplexity, OpenRouter, or TypeSafe System One).
- * All three answer typed questions about a state with probabilities instead of generated text.
- * See https://openrouter.ai/perplexity/pplx-decider-v1.3:free and https://docs.perplexity.ai/docs/decisions/overview
- */
-
 const DEFAULT_BASE_URL = 'https://api.perplexity.ai'
 const REQUEST_TIMEOUT_MS = 5_000
 const RETRY_DELAY_MS = 500
-// Rate limited (429), overloaded (529), or a passing server error.
+
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504, 529])
 
 export interface JevQuestion {
@@ -19,9 +13,8 @@ export interface JevQuestion {
 }
 
 export interface JevResponse {
-  /** The model that answered. */
   model: string
-  /** Answers keyed by question name. Each still needs validating. */
+
   answers: Record<string, unknown>
   inputTokens: number
 }
@@ -40,7 +33,6 @@ export interface JevClientOptions {
 }
 
 export class JevError extends Error {
-  /** The HTTP status, or null when no response arrived. */
   readonly status: number | null
 
   constructor(message: string, status: number | null = null) {
@@ -83,7 +75,7 @@ export function createJevClient({
     } catch {
       throw new JevError('Could not reach Jev')
     }
-    // Error bodies are not read or passed on, so they cannot leak into logs.
+
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
       throw new JevError(`Jev returned HTTP ${response.status}`, response.status)

@@ -5,17 +5,6 @@ import { loadJevSettings } from './jev-config.js'
 import { buildJudgeState, judgeQuestions, parseAnswers, type JudgeablePullRequest } from './judge.js'
 import { CHOICE_MIN, NOUL_NO, NOUL_YES, SCORE_MIN_CONFIDENCE, type PrJudgment } from './scorer-judgment.js'
 
-/**
- * Measures Jev's answers against hand labels before they affect any score. Reads stored PRs, calls Jev and
- * prints accuracy per question. Writes nothing.
- *
- *   npm run jev:eval -- labels.json
- *
- * labels.json lists stored PRs by GitHub ID with the answers a person gave. Leave out questions you did not label:
- *   [{ "githubId": "PR_kwDO…", "labels": { "change_kind": "bug_fix", "explains_change": 2, "template_only": false,
- *      "unsupported_claims": false, "maintainer_response": "welcomed", "practice_repo": false } }]
- */
-
 interface Labels {
   change_kind?: string
   explains_change?: number
@@ -29,10 +18,10 @@ interface Tally {
   labelled: number
   answered: number
   correct: number
-  /** Answers confident enough for the scorer to use. */
+
   confident: number
   confidentCorrect: number
-  /** Squared error of yes/no probabilities. */
+
   brier: number
 }
 
@@ -54,7 +43,6 @@ function topChoice(probabilities: Record<string, number | undefined> | undefined
   return best
 }
 
-/** Whether the answer matches the label, and whether it was confident. Undefined when there is no answer. */
 function grade(question: QuestionName, judgment: PrJudgment, label: string | number | boolean) {
   switch (question) {
     case 'change_kind':

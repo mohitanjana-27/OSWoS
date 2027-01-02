@@ -24,7 +24,7 @@ const app = createApp({
   getSession: (headers) => auth.api.getSession({ headers }),
   signOut: (headers) => auth.api.signOut({ headers, asResponse: true }),
   scans: createScanService(pool, scanQueue.enqueue, env.scanDailyLimit),
-  // Behind a reverse proxy every request shares the proxy's address: set TRUST_PROXY=true there.
+
   allowScan: (c) =>
     scanLimiter(
       (env.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined) ||

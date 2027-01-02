@@ -9,7 +9,6 @@ const FRAME_COUNT = 60
 
 type Hanging = { tier?: Tier; username?: string; drop: number; searched?: boolean }
 
-/** Small repeatable random source, so the wall keeps its layout between renders. */
 function randomFrom(seed: number) {
   let state = seed
   return () => {
@@ -18,14 +17,6 @@ function randomFrom(seed: number) {
   }
 }
 
-/**
- * A wall crowded with small tier frames. Profiles that have already been scanned hang there
- * with their avatars; any space left over (or all of it, when nobody has been scanned or the
- * wall cannot be loaded) is filled with random frames.
- *
- * With `username`, that profile gets a frame of its own near the middle of the wall: the
- * mystery portrait, since its tier is not known yet. `targetRef` points at that frame.
- */
 export default function GalleryWall({
   username,
   targetRef,
@@ -43,9 +34,7 @@ export default function GalleryWall({
       .then((data) => {
         if (Array.isArray(data?.entries)) setEntries(data.entries)
       })
-      .catch(() => {
-        // Random frames are the fallback.
-      })
+      .catch(() => {})
     return () => controller.abort()
   }, [])
 
@@ -62,13 +51,13 @@ export default function GalleryWall({
     while (hung.length < FRAME_COUNT - (username ? 1 : 0)) {
       hung.push({ tier: TIERS[Math.floor(random() * TIERS.length)], drop: 0 })
     }
-    // Shuffle, then nudge each frame up or down a little so the rows look hand-hung.
+
     for (let i = hung.length - 1; i > 0; i--) {
       const j = Math.floor(random() * (i + 1))
       ;[hung[i], hung[j]] = [hung[j], hung[i]]
     }
     for (const frame of hung) frame.drop = (Math.floor(random() * 5) - 2) * 4
-    // The searched profile hangs somewhere in the middle rows, so it is always on screen.
+
     if (username) {
       const slot = Math.floor(FRAME_COUNT / 2) - 3 + Math.floor(random() * 7)
       hung.splice(slot, 0, { username, drop: 0, searched: true })

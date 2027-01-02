@@ -46,7 +46,6 @@ export async function markScanJobFailed(pool: pg.Pool, { scanId, userId }: ScanJ
   )
 }
 
-/** The scorer's view of Jev's answers, or null for a rules-only score. */
 function scoreJudge(
   mode: JudgeMode,
   model: string,
@@ -65,7 +64,7 @@ async function savePullRequests(
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    // Fence a stale worker from updating a scan already reclaimed after a stall.
+
     const completion = await client.query(
       `UPDATE scans SET status = 'done', finished_at = statement_timestamp(), processing_attempt_id = NULL
        WHERE id = $1 AND user_id = $2 AND status = 'running' AND processing_attempt_id = $3`,
@@ -155,7 +154,7 @@ export function createScanProcessor(
   pool: pg.Pool,
   getToken: (userId: string) => Promise<string>,
   fetchPullRequests: typeof fetchRecentPullRequests = fetchRecentPullRequests,
-  /** Asks Jev about each PR. Null scores by the rules alone. */
+
   judge: ScanJudge | null = null,
 ) {
   return async (
@@ -192,7 +191,6 @@ export function createScanProcessor(
       const prs = await fetchPullRequests(token, { signal, login })
       signal?.throwIfAborted()
 
-      // Ask Jev before the transaction opens, so no network call holds it. A failure leaves the rules in charge.
       let judged: { judge: ScanJudge; run: JudgeRun } | null = null
       if (judge) {
         const run = await judge
@@ -203,7 +201,6 @@ export function createScanProcessor(
       }
       return (await savePullRequests(pool, job, attemptId, prs, judged)) ? 'done' : 'ignored'
     } catch {
-      // A lost BullMQ lock causes a redelivery. Leave the scan claimable.
       if (signal?.aborted) return 'ignored'
 
       await pool.query(
@@ -230,7 +227,6 @@ interface LatestScore {
   scoredAt: Date
 }
 
-/** Each profile's latest score. With versions given, only scores computed under other versions. */
 async function latestScores(
   pool: pg.Pool,
   outdatedFor?: { scoringVersion: number; judgeVersion: string | null },
@@ -251,7 +247,6 @@ async function latestScores(
   return rows
 }
 
-/** The PRs the latest scan scored, rebuilt from storage: the 30 newest outside the user's own repos. */
 async function storedContributions(pool: pg.Pool, { userId, username }: LatestScore) {
   const { rows } = await pool.query<StoredPullRequest>(
     `SELECT github_id AS "githubId", repository, repository_description AS "repositoryDescription", url, title,
@@ -295,11 +290,6 @@ async function updateScore(
   return result.rowCount ?? 0
 }
 
-/**
- * Recomputes each profile's latest score if an older scoring version or another judge setting produced it,
- * from the PRs and Jev answers already stored. Never calls GitHub or Jev. Older scans stay as they are: their
- * PRs may have changed since.
- */
 export async function rescoreLatestScans(
   pool: pg.Pool,
   settings: Pick<JevSettings, 'mode' | 'model'> = { mode: 'off', model: '' },
@@ -321,7 +311,7 @@ export async function rescoreLatestScans(
             score.userId,
             contributions.map(({ githubId }) => githubId),
           )
-    // Judge open PRs as they stood when the scan ran.
+
     const computed = scorePullRequests(contributions, {
       username: score.username,
       now: score.scoredAt.getTime(),
@@ -332,10 +322,6 @@ export async function rescoreLatestScans(
   return { outdated: latest.length, updated }
 }
 
-/**
- * Asks Jev about each latest score's PRs that lack current answers, within the daily budget, then recomputes
- * those scores. Use it after changing the questions or the model, or to fill in PRs a scan could not judge.
- */
 export async function rejudgeLatestScans(
   pool: pg.Pool,
   settings: Pick<JevSettings, 'mode' | 'model' | 'dailyTokenBudget'>,

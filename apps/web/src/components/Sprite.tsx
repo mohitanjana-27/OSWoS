@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react'
 
-/** A two-frame pixel sprite sheet that flips between its halves. Size it with classes. */
 export default function Sprite({
   src,
   label,

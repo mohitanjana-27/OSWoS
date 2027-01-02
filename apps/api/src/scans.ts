@@ -6,7 +6,6 @@ type Reservation = { kind: 'reserved'; scan: Scan } | Limit
 type StartResult = { kind: 'queued'; scan: Scan } | { kind: 'queue_unavailable'; scan: Scan | null } | Limit
 
 export interface ScanService {
-  /** Queues a scan of a GitHub username, creating its profile on first sight. */
   start(githubUsername: string): Promise<StartResult>
   find(scanId: string): Promise<Scan | null>
 }
@@ -33,7 +32,7 @@ async function reserve(pool: pg.Pool, userId: string, dailyLimit: number): Promi
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    // Serialize quota checks for this profile across API processes.
+
     await client.query('SELECT id FROM profiles WHERE id = $1 FOR NO KEY UPDATE', [userId])
     await client.query(
       `UPDATE scans

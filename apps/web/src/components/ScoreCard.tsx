@@ -11,10 +11,8 @@ import HeroFrame from './HeroFrame'
 import TierBadge from './TierBadge'
 import TierFrame from './TierFrame'
 
-// Evidence links only ever point at GitHub pull requests.
 const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/
 
-/** How Jev's answers changed the score, with the PRs behind each change. Only shown when they set the score. */
 function JudgeNotes({ judge }: { judge: JudgeSummary }) {
   const change = judge.hybridScore - judge.rulesScore
   const limited = judge.unlimitedScore !== judge.hybridScore
@@ -62,7 +60,7 @@ export default function ScoreCard({
   result: ScoreResult & { metrics?: ScoreMetrics; ranked?: boolean }
 }) {
   const { profile, score, tier, roast, metrics } = result
-  // Demo results have no ranked field, so only an explicit false counts as unranked.
+
   const ranked = result.ranked !== false
   const cap = metrics?.cap
   const avatarUrl =

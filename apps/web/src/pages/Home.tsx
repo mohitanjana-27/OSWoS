@@ -39,7 +39,6 @@ type Submission =
   | { status: 'error'; reason: ScanFailure; username: string }
   | { status: 'tracking'; scan: Scan; username: string; retrying?: keyof typeof retryMessage }
 
-/** Strips spaces and a leading @ from what was typed. */
 function cleanUsername(value: string): string {
   return value.trim().replace(/^@/, '')
 }
@@ -158,7 +157,6 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
             name="username"
             value={value}
             onChange={(event) => {
-              // The @ is already shown in front of the field.
               onChange(event.target.value.replace(/^@+/, ''))
               if (submission.status === 'error') setSubmission({ status: 'idle' })
             }}

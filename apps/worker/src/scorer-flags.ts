@@ -2,7 +2,6 @@ import { MIN_RANKED_VERDICTS, tierById, type ScoreFlag } from '@oswos/shared'
 import type { ProfileStats } from './scorer-signals.js'
 
 export interface DetectedFlag extends ScoreFlag {
-  /** The highest score allowed while the flag applies, or null when the flag only picks the roast. */
   cap: number | null
 }
 
@@ -12,7 +11,6 @@ function tierMax(id: string): number {
   return tier.max
 }
 
-// Caps sit at the top of the tier that describes the behavior.
 const COMMIT_FARMER_MAX = tierMax('commit-farmer')
 const SLOP_MASTER_MAX = tierMax('slop-master')
 
@@ -22,17 +20,15 @@ const SELF_MERGER_MIN_PRS = 3
 const SELF_MERGER_SHARE = 0.5
 const AI_MARKER_MIN_PRS = 3
 const AI_LOW_MERGE_RATE = 0.5
-// Flags from Jev's answers. They pick the roast. Jev's whole effect on the score is limited separately.
+
 const MAINTAINER_FLAGGED_MIN_PRS = 2
 const PRACTICE_REPO_MIN_PRS = 3
 const PRACTICE_REPO_SHARE = 0.5
 
-/** Behavior patterns worth naming. Each needs enough PRs that one odd PR cannot trigger it. */
 export function detectFlags(stats: ProfileStats): DetectedFlag[] {
   const flags: DetectedFlag[] = []
   const { prCount, spamBurst: burst } = stats
 
-  // findSpamBurst applies the size, owner and merge-share thresholds.
   if (burst) {
     flags.push({
       id: 'spam-burst',
@@ -53,7 +49,6 @@ export function detectFlags(stats: ProfileStats): DetectedFlag[] {
     stats.selfMergedCount >= SELF_MERGER_MIN_PRS &&
     stats.selfMergedCount / stats.mergedCount >= SELF_MERGER_SHARE
   ) {
-    // Self-merged PRs already leave the merge rate and reach, so this flag needs no cap.
     flags.push({
       id: 'self-merger',
       reason: `${stats.selfMergedCount} of ${stats.mergedCount} merged PRs were merged by the author`,
@@ -62,7 +57,6 @@ export function detectFlags(stats: ProfileStats): DetectedFlag[] {
   }
 
   if (stats.aiBoilerplateCount >= AI_MARKER_MIN_PRS) {
-    // Crediting an AI tool is fine on its own. It only caps the score when most PRs are not merged.
     const rejected = stats.verdictCount >= MIN_RANKED_VERDICTS && stats.mergeRate < AI_LOW_MERGE_RATE
     const what =
       stats.unsupportedClaimsCount > 0

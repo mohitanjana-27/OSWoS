@@ -96,7 +96,6 @@ const pr = {
   },
 }
 
-/** The PR as the fetcher returns it, with the scoring fields flattened. */
 function mapped<
   T extends Pick<typeof pr, 'repository' | 'author' | 'mergedBy' | 'closingIssuesReferences' | 'files'>,
 >({ repository, author, mergedBy, closingIssuesReferences, files, ...rest }: T) {
@@ -128,7 +127,7 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
     reviews: null,
     comments: { nodes: [], pageInfo: lastPage },
   }
-  // GitHub can leave signal fields out or null. They map to null instead of failing the scan.
+
   const sparsePr = {
     ...olderPr,
     githubId: 'pr-6',
@@ -166,7 +165,7 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
       /files\(first: 100\) \{ nodes \{ path additions deletions \} \}/,
       /author \{ login __typename \}/,
       /repository \{ nameWithOwner description stargazerCount owner \{ id \} \}/,
-      // Comment authors' type and role tell bots and maintainers apart.
+
       /id author \{ login __typename \} authorAssociation body createdAt url/,
     ]) {
       assert.match(query, field)
@@ -337,15 +336,14 @@ it('skips repos the user runs and fills the 30 PRs from later pages', async () =
   const pages: Record<string, { nodes: unknown[]; next: string | null }> = {
     start: {
       nodes: [
-        // A teammate's small project, where the author is a collaborator.
         node('team-1', 'friend/team-app', 2, {
           authorAssociation: 'COLLABORATOR',
           mergedBy: { login: 'octo-cat' },
         }),
         node('team-2', 'friend/team-app', 2, { ...open, authorAssociation: 'COLLABORATOR' }),
-        // An established project still counts, even for a member of the org that owns it.
+
         node('big-1', 'big/framework', 5000, { authorAssociation: 'MEMBER' }),
-        // Looks like someone else's project until the next page shows the author merging their own PR.
+
         node('side-1', 'pal/side', 3, open),
         node('oss-1', 'upstream/project-a', 3),
       ],

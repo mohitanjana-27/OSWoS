@@ -11,7 +11,6 @@ import {
 
 type Db = Pick<pg.Pool | pg.PoolClient, 'query'>
 
-/** The judge version stored with a score, e.g. "on:jev-1.16.0/q1". Null for rules-only scores. */
 export function scoreJudgeVersion(settings: Pick<JevSettings, 'mode' | 'model'>): string | null {
   return settings.mode === 'off' ? null : `${settings.mode}:${judgeVersion(settings.model)}`
 }
@@ -31,7 +30,6 @@ export async function loadJudgments(
   return new Map(rows.map((row) => [row.githubId, row]))
 }
 
-/** Stores answers. Their PRs must already be stored, in the same transaction or before it. */
 export async function saveJudgments(
   db: Db,
   userId: string,
@@ -51,7 +49,6 @@ export async function saveJudgments(
   )
 }
 
-/** Input tokens sent to Jev in the last 24 hours, across every profile. */
 export async function tokensUsedToday(db: Db): Promise<number> {
   const { rows } = await db.query<{ used: string }>(
     `SELECT COALESCE(SUM(input_tokens), 0) AS used FROM pr_judgments
@@ -63,7 +60,7 @@ export async function tokensUsedToday(db: Db): Promise<number> {
 export interface ScanJudge {
   mode: 'shadow' | 'on'
   model: string
-  /** Stored with each score, e.g. "on:jev-1.16.0/q1". */
+
   scoreVersion: string
   judge(
     pullRequests: readonly JudgeablePullRequest[],
@@ -71,7 +68,6 @@ export interface ScanJudge {
   ): Promise<JudgeRun>
 }
 
-/** Wires Jev, stored answers and the daily budget together for scans. Null when judging is off. */
 export function createScanJudge(
   pool: pg.Pool,
   settings: JevSettings,

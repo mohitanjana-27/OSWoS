@@ -1,8 +1,3 @@
-/**
- * Per-PR measurements for the scorer, and the profile counts built from them.
- * Everything here is a pure function of its input.
- */
-
 export interface ScorableReview {
   author: { login: string; __typename?: string } | null
   state: string
@@ -15,7 +10,6 @@ export interface ScorableFile {
   deletions: number
 }
 
-/** The PR fields the scorer reads. Optional fields are missing from PRs stored before scoring version 2. */
 export interface ScorablePullRequest {
   githubId: string
   repository: string
@@ -38,9 +32,8 @@ export interface ScorablePullRequest {
 }
 
 export interface SignalOptions {
-  /** Login of the scanned user, used when a PR has no author login. */
   username?: string | null
-  /** Scoring time in milliseconds. Decides which open PRs are stale. */
+
   now: number
 }
 
@@ -53,36 +46,35 @@ export interface PullRequestSignals {
   state: ScorablePullRequest['state']
   draft: boolean
   createdAt: number
-  /** Additions plus deletions, as GitHub reports them. */
+
   lines: number
-  /** Lines outside lockfiles, generated, vendored and snapshot files. */
+
   effectiveLines: number
   docsOnly: boolean
   trivial: boolean
-  /** From 0 to 1. */
+
   substance: number
   emptyDescription: boolean
-  /** How well the description explains the change, from 0 to 1. The rules judge it by length. */
+
   descriptionScore: number
   linkedIssue: boolean
   defaultTitle: boolean
   aiMarker: boolean
-  /** From 0 to 1. */
+
   hygiene: number
-  // Set only from Jev's answers. Always false in a rules-only score.
-  /** The description claims changes the files don't show. */
+
   unsupportedClaims: boolean
-  /** A practice repository where anyone opens PRs to learn GitHub. */
+
   practiceRepo: boolean
-  /** Maintainers called the PR spam, low-effort or AI-generated. */
+
   maintainerFlagged: boolean
   selfMerged: boolean
-  /** How much the repository counts toward reach: more for popular repos, less for the author's own org. */
+
   repoWeight: number
-  /** The PR's effect on the merge rate, or null while it has no verdict. */
+
   verdict: { accepted: number; weight: number } | null
   stale: boolean
-  /** From 0 to 1, based on human reviews only. Null when nobody else reviewed the PR. */
+
   reviewOutcome: number | null
   approvedReviews: number
   changesRequestedReviews: number
@@ -92,17 +84,15 @@ export interface PullRequestSignals {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Open PRs older than this count against the merge rate. */
 export const STALE_AFTER_MS = 30 * DAY_MS
-/** A stale open PR counts as half a rejection. */
+
 const STALE_VERDICT_WEIGHT = 0.5
-// A spam burst: at least 10 PRs opened within 48 hours, to repos of at least 8 owners, under 30% merged.
+
 const BURST_WINDOW_MS = 2 * DAY_MS
 const BURST_MIN_PRS = 10
 const BURST_MIN_OWNERS = 8
 const BURST_MAX_MERGED_SHARE = 0.3
 
-/** Below this many effective lines, a PR is tiny. Docs-only PRs get a higher limit. */
 export const TRIVIAL_LINES = 10
 const TRIVIAL_DOCS_LINES = 20
 const DOCS_ONLY_SUBSTANCE = 0.7
@@ -114,7 +104,6 @@ const UNKNOWN_STARS_WEIGHT = 0.7
 
 type Point = readonly [x: number, y: number]
 
-/** Linear interpolation through points sorted by x, flat beyond both ends. */
 export function interpolate(points: readonly Point[], x: number): number {
   if (x <= points[0][0]) return points[0][1]
   for (let i = 1; i < points.length; i += 1) {
@@ -130,7 +119,6 @@ export function interpolate(points: readonly Point[], x: number): number {
 
 const logLines = (lines: number) => Math.log10(1 + Math.max(0, lines))
 
-// [lines, factor], interpolated on a log scale so 5 to 10 lines matters about as much as 50 to 100.
 const SUBSTANCE_POINTS: Point[] = [
   [0, 0],
   [2, 0.15],
@@ -143,12 +131,10 @@ const SUBSTANCE_POINTS: Point[] = [
 ]
 const SUBSTANCE_CURVE = SUBSTANCE_POINTS.map(([lines, factor]): Point => [logLines(lines), factor])
 
-/** How substantial a change of this many lines is, from 0 to 1. */
 export function substanceFactor(lines: number): number {
   return interpolate(SUBSTANCE_CURVE, logLines(lines))
 }
 
-// [characters, factor] for the cleaned description.
 const DESCRIPTION_CURVE: Point[] = [
   [0, 0],
   [10, 0.2],
@@ -156,12 +142,10 @@ const DESCRIPTION_CURVE: Point[] = [
   [120, 1],
 ]
 
-/** Credit for a cleaned description of this many characters, from 0 to 1. */
 export function descriptionFactor(length: number): number {
   return interpolate(DESCRIPTION_CURVE, length)
 }
 
-// Lockfiles whose names do not end in .lock.
 const LOCKFILE_NAMES = new Set([
   'package-lock.json',
   'npm-shrinkwrap.json',
@@ -182,7 +166,6 @@ function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
 
-/** Lockfiles, build output, vendored code, snapshots and source maps. */
 export function isGeneratedFile(path: string): boolean {
   return LOCKFILE_NAMES.has(baseName(path).toLowerCase()) || GENERATED_PATH.test(path)
 }
@@ -202,21 +185,19 @@ const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g
 const HEADING_LINE = /^ {0,3}#{1,6}(?:\s|$)/
 const CHECKBOX_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/
 const RULE_LINE = /^\s*(?:[-*_]\s*){3,}$/
-// Explicit credits only, such as "Generated with Claude Code". Writing style is not a reliable signal.
+
 const AI_MARKER =
   /\b(?:generated|written|created|authored)\s+(?:with|by|using)\s+\[?(?:github\s+)?(?:claude|chat\s?gpt|gpt-?\d|copilot|cursor|codex|gemini|devin|aider|windsurf|openhands|an?\s+ai\b|ai\b)|co-authored-by:.*\b(?:claude|copilot|chatgpt|cursor|devin|codex|gemini)\b/i
 const ISSUE_REFERENCE = /(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+/i
-// GitHub's web-editor defaults ("Update README.md") and one-word titles.
+
 const DEFAULT_TITLE =
   /^(?:(?:update|create|delete)\s+\S+\.[a-z0-9]{1,8}|add files via upload|patch[- ]?\d+|updates?|fix(?:es)?|changes?|test(?:ing)?|wip|edits?|minor)$/i
 
 export interface CleanDescription {
-  /** The description without HTML comments, headings, checkboxes, rules and AI credits. */
   text: string
   aiMarker: boolean
 }
 
-/** Strips PR-template scaffolding so only what the author wrote is measured. */
 export function cleanDescription(description: string | null | undefined): CleanDescription {
   let aiMarker = false
   const kept: string[] = []
@@ -234,12 +215,10 @@ export function isDefaultTitle(title: string): boolean {
   return DEFAULT_TITLE.test(title.trim())
 }
 
-/** Whether a cleaned description, or GitHub's closing-issue links, point at an issue. */
 export function linksIssue(text: string, closingIssueCount: number | null | undefined): boolean {
   return (closingIssueCount ?? 0) > 0 || ISSUE_REFERENCE.test(text)
 }
 
-/** Hygiene from how well the description explains the change, issue links and the title. */
 export function hygieneFrom(descriptionScore: number, linkedIssue: boolean, defaultTitle: boolean): number {
   return (
     (linkedIssue ? Math.max(LINKED_ISSUE_HYGIENE, descriptionScore) : UNLINKED_HYGIENE * descriptionScore) *
@@ -260,15 +239,11 @@ interface ReviewSummary {
   outcome: number | null
   approved: number
   changesRequested: number
-  /** A human reviewer's final decision on an unmerged PR was a change request. */
+
   blocked: boolean
   bots: number
 }
 
-/**
- * Scores the PR once, from each human reviewer's final decision. A comment does not undo an approval or
- * a change request, and dismissed reviews no longer count.
- */
 function summarizeReviews(reviews: ScorableReview[], author: string | null, merged: boolean): ReviewSummary {
   const decisions = new Map<string, string>()
   let approved = 0
@@ -302,7 +277,6 @@ function summarizeReviews(reviews: ScorableReview[], author: string | null, merg
   let blocked = false
   if (states.length > 0) {
     if (merged) {
-      // Changes requested and then merged is a normal review, so it scores like an approval.
       outcome = states.some((state) => state !== 'COMMENTED') ? 1 : 0.85
     } else if (states.includes('CHANGES_REQUESTED')) {
       outcome = 0.2
@@ -338,7 +312,7 @@ function changedLines(pr: ScorablePullRequest): { lines: number; effectiveLines:
       if (isDocsFile(file.path)) docsFiles += 1
     }
   }
-  // GitHub lists at most 100 files. Without the full list, a PR cannot be called docs-only.
+
   const complete = typeof pr.changedFiles !== 'number' || files.length >= pr.changedFiles
   return {
     lines,
@@ -361,7 +335,6 @@ export function extractSignals(
 
   let verdict: PullRequestSignals['verdict'] = null
   if (!draft) {
-    // A PR the author merged themselves says nothing about whether others accept their work.
     if (merged) verdict = selfMerged ? null : { accepted: 1, weight: 1 }
     else if (pr.state === 'CLOSED') verdict = { accepted: 0, weight: 1 }
     else if (stale) verdict = { accepted: 0, weight: STALE_VERDICT_WEIGHT }
@@ -408,7 +381,7 @@ export function extractSignals(
     reviewOutcome: reviews.outcome,
     approvedReviews: reviews.approved,
     changesRequestedReviews: reviews.changesRequested,
-    // Only settled PRs: an open PR with a change request may still land.
+
     unresolvedChangesRequested: reviews.blocked && (pr.state === 'CLOSED' || stale),
     botReviews: reviews.bots,
   }
@@ -420,10 +393,6 @@ export interface Burst {
   merged: number
 }
 
-/**
- * The largest spam burst, or null if there is none. Every run of PRs opened within 48 hours is checked,
- * so a busy stretch of merged PRs cannot hide a burst before or after it.
- */
 export function findSpamBurst(signals: PullRequestSignals[]): Burst | null {
   const dated = signals.filter((s) => Number.isFinite(s.createdAt)).sort((a, b) => a.createdAt - b.createdAt)
   let largest: Burst | null = null
@@ -448,24 +417,24 @@ export function findSpamBurst(signals: PullRequestSignals[]): Burst | null {
 export interface ProfileStats {
   prCount: number
   mergedCount: number
-  /** Merged by someone other than the author. */
+
   acceptedCount: number
   selfMergedCount: number
   closedCount: number
   staleOpenCount: number
-  /** PRs merged by someone else, closed, or stale. */
+
   verdictCount: number
-  /** Share of verdicts that were merges, with a stale PR counted as half a rejection. */
+
   mergeRate: number
   trivialCount: number
   docsOnlyCount: number
-  /** PRs that are tiny, only touch docs, or both. */
+
   tinyOrDocsCount: number
   emptyDescriptionCount: number
   defaultTitleCount: number
   linkedIssueCount: number
   aiMarkerCount: number
-  /** PRs that credit an AI tool, or whose description claims changes the files don't show. */
+
   aiBoilerplateCount: number
   unsupportedClaimsCount: number
   maintainerFlaggedCount: number
@@ -474,7 +443,6 @@ export interface ProfileStats {
   spamBurst: Burst | null
 }
 
-/** Profile counts. Pass PRs that are not drafts. */
 export function summarizeProfile(signals: PullRequestSignals[]): ProfileStats {
   const count = (test: (s: PullRequestSignals) => boolean) => signals.filter(test).length
   let accepted = 0

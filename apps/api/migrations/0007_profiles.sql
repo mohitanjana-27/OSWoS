@@ -1,6 +1,3 @@
--- Scans are requested by GitHub username instead of by a signed-in account.
--- A profile is the scanned GitHub user; scans.user_id, pull_requests.user_id and
--- scan_scores.user_id now point at profiles.id.
 CREATE TABLE profiles (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   github_username text,
@@ -9,8 +6,8 @@ CREATE TABLE profiles (
 
 CREATE UNIQUE INDEX profiles_github_username_key ON profiles (LOWER(github_username));
 
--- Existing accounts keep their id as the profile id, so their scans, pull requests
--- and scores stay attached. Accounts without a usable handle stay off the wall.
+
+
 INSERT INTO profiles (id, github_username)
 SELECT id, CASE WHEN handle_rank = 1 THEN "githubUsername" END
 FROM (

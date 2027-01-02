@@ -1,4 +1,3 @@
--- Jev's answers about each PR, so re-scoring never calls Jev again and unchanged PRs are not asked twice.
 ALTER TABLE pull_requests ADD COLUMN repository_description text;
 
 CREATE TABLE pr_judgments (
@@ -13,8 +12,8 @@ CREATE TABLE pr_judgments (
   PRIMARY KEY (user_id, github_id),
   FOREIGN KEY (user_id, github_id) REFERENCES pull_requests (user_id, github_id) ON DELETE CASCADE
 );
--- The daily token budget sums recent usage.
+
 CREATE INDEX pr_judgments_judged_at_idx ON pr_judgments (judged_at);
 
--- The judge mode, model and question set behind a score, e.g. "on:jev-1.16.0/q1". NULL means rules only.
+
 ALTER TABLE scan_scores ADD COLUMN judge_version text;

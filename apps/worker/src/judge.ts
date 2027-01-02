@@ -9,10 +9,6 @@ import {
 } from './scorer-judgment.js'
 import { cleanDescription, isTestFile, linksIssue, type ScorableFile } from './scorer-signals.js'
 
-/**
- * Asks Jev narrow questions about each PR. Code does the counting, cleaning and comparing; Jev only reads text.
- * Bump QUESTION_SET whenever a question, its options or the state changes meaning.
- */
 export const QUESTION_SET = 1
 
 export function judgeVersion(model: string): string {
@@ -32,7 +28,6 @@ export interface JudgeableReview extends JudgeableComment {
   comments?: JudgeableComment[] | null
 }
 
-/** The PR fields the judge reads. Fetched PRs and stored PRs both have this shape. */
 export interface JudgeablePullRequest {
   githubId: string
   repository: string
@@ -60,7 +55,6 @@ export interface JudgeState {
   maintainer_messages?: string[]
 }
 
-// Limits keep each request near 2–4k tokens and away from irrelevant detail.
 const MAX_DESCRIPTION = 3000
 const MAX_FILES_LISTED = 50
 const MAX_MESSAGE = 500
@@ -75,10 +69,6 @@ function isBot(author: JudgeableComment['author']): boolean {
   return author?.__typename === 'Bot' || /\[bot\]$/i.test(author?.login ?? '')
 }
 
-/**
- * What maintainers wrote, oldest first: comments from the repo's owners, members and collaborators, and reviews
- * that approved or requested changes. Bots and the author are left out, so they cannot speak for maintainers.
- */
 function maintainerMessages(pr: JudgeablePullRequest, author: string | null): string[] {
   const messages: { at: number; text: string }[] = []
   const add = (comment: JudgeableComment, decisive: boolean, at?: string | null) => {
@@ -113,7 +103,7 @@ export function buildJudgeState(pr: JudgeablePullRequest, username?: string | nu
   const state: JudgeState = {
     pull_request: {
       title: pr.title,
-      // Template comments, headings and checkboxes are removed in code first.
+
       description: truncate(text, MAX_DESCRIPTION),
       repository: { name: pr.repository, description: pr.repositoryDescription ?? null },
       files_changed: Math.max(pr.changedFiles ?? 0, files.length),
@@ -251,7 +241,6 @@ const MAINTAINER_RESPONSE_QUESTION: JevQuestion = {
   criteria: MAINTAINER_RESPONSE_CRITERIA,
 }
 
-/** The question set for one PR. The maintainer question is only asked when maintainers wrote something. */
 export function judgeQuestions(state: JudgeState): Record<string, JevQuestion> {
   return state.maintainer_messages
     ? { ...QUESTIONS, maintainer_response: MAINTAINER_RESPONSE_QUESTION }
@@ -284,7 +273,6 @@ function choiceAnswer<T extends string>(
   return Object.keys(probabilities).length > 0 ? probabilities : undefined
 }
 
-/** Validates Jev's answers. Anything malformed is dropped, and the rules decide for that question. */
 export function parseAnswers(answers: Record<string, unknown>): PrJudgment {
   const judgment: PrJudgment = {}
 
@@ -317,12 +305,11 @@ export function parseAnswers(answers: Record<string, unknown>): PrJudgment {
   return judgment
 }
 
-/** One PR's answers, as stored in pr_judgments. */
 export interface StoredJudgment {
   githubId: string
   questionSet: number
   model: string
-  /** SHA-256 of the state Jev read. A PR whose state is unchanged is not asked again. */
+
   stateHash: string
   answers: PrJudgment
   inputTokens: number
@@ -330,39 +317,37 @@ export interface StoredJudgment {
 
 export interface JudgeOptions {
   client: JevClient
-  /** The pinned model the client asks. */
+
   model: string
   username?: string | null
-  /** Stored answers by GitHub PR ID. */
+
   cached: ReadonlyMap<string, StoredJudgment>
-  /** Input tokens this run may spend. */
+
   tokenBudget: number
   signal?: AbortSignal
-  /** After this long, PRs not yet judged are left to the rules. */
+
   deadlineMs?: number
   concurrency?: number
 }
 
 export interface JudgeRun {
-  /** The newest answers for each PR that has any, fresh or stored. */
   judgments: Map<string, StoredJudgment>
-  /** Answers received in this run, to store. */
+
   fresh: StoredJudgment[]
   failed: number
-  /** PRs left unjudged because the budget or the deadline ran out. */
+
   skipped: number
 }
 
 const DEFAULT_DEADLINE_MS = 20_000
 const DEFAULT_CONCURRENCY = 5
-// A rough upper bound of characters per token, used to stop before the budget is spent.
+
 const CHARS_PER_TOKEN = 3
 
 export function hashState(state: JudgeState): string {
   return createHash('sha256').update(JSON.stringify(state)).digest('hex')
 }
 
-/** Settles when the promise does or the signal aborts, whichever is first, so no request can outlast the deadline. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason)
   return new Promise((resolve, reject) => {
@@ -381,10 +366,6 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
-/**
- * Asks Jev about each PR that has no stored answers for its current state, a few at a time. Never throws for a
- * Jev failure: PRs it could not judge keep their older answers, if any, or are left to the rules.
- */
 export async function judgePullRequests(
   pullRequests: readonly JudgeablePullRequest[],
   {
@@ -460,7 +441,6 @@ export async function judgePullRequests(
   }
 }
 
-/** Answers the scorer can use: those asked with the current question set. */
 export function usableJudgments(judgments: ReadonlyMap<string, StoredJudgment>): Map<string, PrJudgment> {
   const usable = new Map<string, PrJudgment>()
   for (const [githubId, judgment] of judgments) {

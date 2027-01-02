@@ -17,7 +17,6 @@ interface ScoreRow {
   created_at: Date
 }
 
-/** Shadow-mode answers are unchecked and do not set the score, so they stay out of public results. */
 function publicMetrics(metrics: ScoreMetrics): ScoreMetrics {
   if (metrics.judge?.mode !== 'shadow') return metrics
   const copy = { ...metrics }
@@ -33,7 +32,7 @@ function toStoredScoreResult(row: ScoreRow): StoredScoreResult {
       username: row.github_username,
     },
     score: row.score,
-    // The stored tier matches the stored roast, even if tier ranges change later.
+
     tier: tierById(row.tier_id) ?? tierForScore(row.score),
     roast: row.roast,
     scoredAt: row.created_at.toISOString(),

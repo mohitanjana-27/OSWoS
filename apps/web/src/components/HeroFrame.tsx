@@ -2,7 +2,6 @@ import heroFrame from '../assets/pixel/hero-frame.png'
 import heroPortrait from '../assets/pixel/hero-portrait.png'
 import Sprite from './Sprite'
 
-/** The ornate frame with the unknown developer inside. Size it with a width class. */
 export default function HeroFrame({ className = '' }: { className?: string }) {
   return (
     <div className={`relative aspect-[88/114] ${className}`}>

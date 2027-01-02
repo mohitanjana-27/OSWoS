@@ -33,7 +33,7 @@ export interface AppDeps {
   getSession: (headers: Headers) => Promise<SessionResult | null>
   signOut: (headers: Headers) => Promise<Response>
   scans: ScanService
-  /** Per-client throttle for scan requests. Omit to allow every request. */
+
   allowScan?: (c: Context) => boolean
   results: ResultService
   getLeaderboard: (options: { limit: number }) => Promise<LeaderboardResponse['entries']>

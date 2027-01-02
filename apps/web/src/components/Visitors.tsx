@@ -1,10 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 
-// Each sheet holds five poses: two side-on walking steps, two of standing with their
-// back to you looking up, and one facing you.
 type Sheet = { id: number; url: string }
 
-// Keyed by file path, since the built URLs carry no readable name.
 const SHEETS: Sheet[] = Object.entries(
   import.meta.glob<string>('../assets/pixel/visitor-*.png', {
     eager: true,
@@ -13,7 +10,7 @@ const SHEETS: Sheet[] = Object.entries(
 )
   .map(([path, url]) => ({ id: Number(/visitor-(\d+)\.png$/.exec(path)?.[1] ?? 0), url }))
   .sort((a, b) => a.id - b.id)
-// The last four sheets wear the Point Blank shirt; one of them always turns up.
+
 const CLUB = 4
 const KID = 4
 const CROWD = 6
@@ -42,11 +39,6 @@ function pickCrowd(): Sheet[] {
   return shuffled([club[0], ...rest.slice(0, CROWD - 1)])
 }
 
-/**
- * Gallery visitors who stroll across, stop to look at the wall, then wander off.
- * A different handful turns up on each visit.
- * Place inside a positioned parent; they walk along its bottom edge unless a class moves them.
- */
 export default function Visitors({ className = '' }: { className?: string }) {
   const [crowd] = useState(pickCrowd)
   return (
@@ -62,7 +54,7 @@ export default function Visitors({ className = '' }: { className?: string }) {
                 '--sheet': `url(${sheet.url})`,
                 '--stop': `${v.stop}%`,
                 '--d': `${v.seconds}s`,
-                // One footfall every 0.4s; keep `seconds` even so both legs of the walk stay in step.
+
                 '--n': v.seconds,
                 '--delay': `${v.delay}s`,
               } as CSSProperties

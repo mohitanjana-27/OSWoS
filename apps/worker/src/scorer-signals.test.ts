@@ -197,12 +197,12 @@ describe('extractSignals', () => {
 
   it("keeps each reviewer's final decision and ignores dismissed and bot reviews", () => {
     const open = { state: 'OPEN', mergedByLogin: null } as const
-    // A later comment does not undo an approval.
+
     assert.equal(
       signals({ ...open, reviews: [review('APPROVED', 'a', 1), review('COMMENTED', 'a', 2)] }).reviewOutcome,
       0.75,
     )
-    // A later approval replaces a change request.
+
     assert.equal(
       signals({ ...open, reviews: [review('CHANGES_REQUESTED', 'a', 1), review('APPROVED', 'a', 2)] })
         .reviewOutcome,
@@ -212,7 +212,7 @@ describe('extractSignals', () => {
     assert.equal(signals({ ...open, reviews: [review('CHANGES_REQUESTED')] }).reviewOutcome, 0.2)
     assert.equal(signals({ reviews: [review('COMMENTED')] }).reviewOutcome, 0.85)
     assert.equal(signals({ reviews: [review('DISMISSED')] }).reviewOutcome, null)
-    // A deleted account is still a person.
+
     assert.equal(signals({ reviews: [review('APPROVED', null)] }).reviewOutcome, 1)
 
     const bots = signals({
@@ -253,7 +253,7 @@ describe('extractSignals', () => {
 
 describe('findSpamBurst', () => {
   const HOUR = 3_600_000
-  /** `count` PRs to different owners, one an hour from `startHour` (hours after a fixed day). */
+
   const run = (count: number, startHour: number, state: 'MERGED' | 'OPEN', owner = 'owner') =>
     Array.from({ length: count }, (_, i) =>
       signals({
@@ -271,8 +271,6 @@ describe('findSpamBurst', () => {
   })
 
   it('checks shorter runs inside a 48-hour window', () => {
-    // All 20 PRs fall within 48 hours but half are merged. The last 4 merged PRs plus the 10 unmerged
-    // ones are the largest run that is still under 30% merged.
     const prs = [...run(10, 0, 'MERGED'), ...run(10, 20, 'OPEN')]
     assert.deepEqual(findSpamBurst(prs), { count: 14, owners: 14, merged: 4 })
   })

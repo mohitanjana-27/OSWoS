@@ -59,7 +59,6 @@ describe('findOwnRepositories', () => {
     assert.deepEqual(own([stored], 'octocat'), ['c/d'])
     assert.deepEqual(own([stored]), [])
 
-    // With no author login and no merger, nothing marks the repo as the user's own.
     const unknown = makePr('e/f', { authorLogin: null, mergedByLogin: null, authorAssociation: null })
     assert.deepEqual(own([unknown]), [])
   })

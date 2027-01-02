@@ -2,12 +2,12 @@ import { selectContributions } from './contributions.js'
 import { createGitHubRequest, type GitHubClientOptions, type GitHubRequest } from './github-request.js'
 
 export const MAX_PULL_REQUESTS = 30
-/** GitHub's largest page. The scorer reads the file list to skip lockfiles and generated code. */
+
 const MAX_FILES = 100
 const HYDRATION_CONCURRENCY = 10
 
 const pageInfoFields = 'pageInfo { hasNextPage endCursor }'
-// The author's type and role tell bot and maintainer comments apart from everyone else's.
+
 const commentFields = 'id author { login __typename } authorAssociation body createdAt url'
 const inlineCommentFields = `${commentFields} path line`
 const reviewFields = `
@@ -68,8 +68,6 @@ const viewerPullRequestsQuery = `
   }
 `
 
-// Lightweight discovery query: fetches 100 PRs at a time with only ownership/filter fields,
-// then batch-hydrates only the 30 selected external PRs via PullRequestsByIds.
 const viewerPullRequestCandidatesQuery = `
   query ViewerPullRequestCandidates($after: String) {
     viewer {
@@ -106,7 +104,6 @@ const pullRequestsByIdsQuery = `
   }
 `
 
-// Same shape as the viewer query, for scanning a public profile by login.
 const userPullRequestsQuery = viewerPullRequestsQuery
   .replace(
     'query ViewerPullRequests($after: String)',
@@ -115,7 +112,6 @@ const userPullRequestsQuery = viewerPullRequestsQuery
   .replace('viewer {', 'viewer: user(login: $login) {')
 
 export type FetchPullRequestOptions = GitHubClientOptions & {
-  /** GitHub login to scan. Without it, the token owner is scanned. */
   login?: string
 }
 
@@ -170,9 +166,9 @@ interface Connection<T> {
 
 interface Comment {
   id: string
-  /** `__typename` is "Bot" for apps such as Copilot or Dependabot. */
+
   author: { login: string; __typename?: string } | null
-  /** The commenter's relationship to the repository, such as MEMBER or CONTRIBUTOR. */
+
   authorAssociation?: string
   body: string
   createdAt: string
@@ -186,7 +182,7 @@ interface ReviewComment extends Comment {
 
 interface Review {
   id: string
-  /** `__typename` is "Bot" for apps such as Copilot or Dependabot. */
+
   author: { login: string; __typename?: string } | null
   authorAssociation?: string
   body: string
@@ -216,16 +212,16 @@ export interface GitHubPullRequest {
   updatedAt: string
   closedAt: string | null
   mergedAt: string | null
-  // Scoring signals. Null when GitHub leaves a field out.
+
   isDraft: boolean | null
   authorLogin: string | null
   mergedByLogin: string | null
-  /** The author's relationship to the repository, such as CONTRIBUTOR or MEMBER. */
+
   authorAssociation: string | null
   repositoryStars: number | null
   repositoryDescription: string | null
   closingIssueCount: number | null
-  /** The first 100 changed files. */
+
   files: ChangedFile[] | null
   reviews: Connection<Review> | null
   comments: Connection<Comment>
@@ -292,7 +288,6 @@ function changedFiles(value: unknown): ChangedFile[] | null {
   return files
 }
 
-/** Flattens the scoring fields. A missing or malformed field becomes null instead of failing the scan. */
 function toPullRequest(node: PullRequestNode): GitHubPullRequest {
   const {
     repository,
@@ -523,8 +518,6 @@ export async function fetchRecentPullRequests(
   let selected: ReturnType<typeof toCandidateContribution>[] = []
   let after: string | null = null
 
-  // Count distinct PRs outside the user's own repos rather than the unfiltered page size. A later page can
-  // show that a repo is the user's own, so the selection is rebuilt from every PR seen so far.
   do {
     const page = await readCandidatePage(graphql, after, options.login)
     for (const pr of page.candidates) {

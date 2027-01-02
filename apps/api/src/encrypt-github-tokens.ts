@@ -16,7 +16,7 @@ export async function encryptExistingGitHubTokens(
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    // Serialize with another migration process and block concurrent token writes.
+
     await client.query('LOCK TABLE "account" IN SHARE ROW EXCLUSIVE MODE')
     const applied = await client.query('SELECT 1 FROM schema_migrations WHERE id = $1', [
       githubTokenMigrationId,
@@ -34,8 +34,7 @@ export async function encryptExistingGitHubTokens(
       const key = await loadKey()
       async function encrypt(token: string | null) {
         if (!token) return null
-        // Better Auth uses an envelope or bare hex. Verify existing ciphertext
-        // before preserving it so a key mismatch cannot silently corrupt a token.
+
         if (token.startsWith('$ba$') || /^(?:[0-9a-f]{2}){40,}$/i.test(token)) {
           await symmetricDecrypt({ key, data: token })
           return token

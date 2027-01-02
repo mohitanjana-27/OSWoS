@@ -11,7 +11,7 @@ const TEMPLATE =
   '<!-- Thanks for contributing! Describe your change below. -->\n\n## Description\n\n## Checklist\n- [ ] Tests added\n- [ ] Docs updated'
 const BOILERPLATE =
   '## Summary\n\nThis PR updates the documentation to improve clarity and readability for new contributors.\n\n## Changes\n- Improved wording'
-// [additions, deletions] from a 4-line fix up to a 3,300-line change.
+
 const SIZES = [
   [3, 1],
   [8, 2],
@@ -104,7 +104,6 @@ const typoFarmer = () =>
     }),
   )
 
-/** 30 PRs to 30 owners, one merged. `ageDays` is when the burst happened; omit it to spread the PRs out. */
 const spammer = (ageDays?: number) =>
   times(30, (i) =>
     makePr({
@@ -132,7 +131,7 @@ describe('scorePullRequests', () => {
     assert.equal(result.tier.id, 'actual-dev')
     assert.equal(result.ranked, true)
     assert.deepEqual(flagIds(result), [])
-    // Being asked for changes and then merged is a normal review, not a penalty.
+
     assert.ok(result.metrics.breakdown.reviewReception >= 9)
   })
 
@@ -153,7 +152,6 @@ describe('scorePullRequests', () => {
   })
 
   it('caps the score at the top of the tier a flag describes', () => {
-    // Tiny code fixes that are otherwise spotless: merged, approved, linked to issues, popular repos.
     const prs = times(30, (i) =>
       makePr({
         repository: `popular-${i}/repo`,
@@ -176,7 +174,7 @@ describe('scorePullRequests', () => {
     const result = score(spammer())
     assert.equal(result.ranked, true)
     assert.equal(result.metrics.staleOpenCount, 29)
-    // 1 merge out of 1 + 29 × 0.5 weighted verdicts.
+
     assert.equal(result.metrics.mergeRate, Math.round((1 / 15.5) * 1000) / 1000)
     assert.ok(result.score <= 60, `Expected a low score, got ${result.score}`)
     assert.match(result.roast, /29 of 30 PRs closed or left hanging/)
@@ -341,7 +339,7 @@ describe('scorePullRequests', () => {
     const result = score([pr])
     assert.equal(result.metrics.approvedReviews, 0)
     assert.equal(result.metrics.changesRequestedReviews, 0)
-    // With no outside review, review reception stays at the neutral midpoint.
+
     assert.equal(result.metrics.breakdown.reviewReception, 5)
   })
 
@@ -371,7 +369,7 @@ describe('scorePullRequests', () => {
     const result = score(legacy)
     assert.equal(result.ranked, true)
     assert.equal(result.metrics.selfMergedCount, 0)
-    // The username stands in for the missing author login, so the author's own review is skipped.
+
     assert.equal(result.metrics.breakdown.reviewReception, 5)
   })
 
@@ -415,7 +413,6 @@ describe('scorePullRequests', () => {
 
 describe('roundParts', () => {
   it('rounds parts so they add up to the rounded total', () => {
-    // Two merged PRs in two repos under the old formula: the parts rounded on their own added up to 73.
     const parts = roundParts({
       mergeRate: 26.6,
       reach: 5.8667,

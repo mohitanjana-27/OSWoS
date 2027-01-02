@@ -1,4 +1,3 @@
-/** Fixed-window, in-memory limiter. Returns false once a key has used its allowance. */
 export function createRateLimiter(limit: number, windowMs: number, now: () => number = Date.now) {
   const windows = new Map<string, { count: number; resetAt: number }>()
 

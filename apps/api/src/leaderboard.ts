@@ -12,7 +12,7 @@ function toLeaderboardEntry(row: LeaderboardRow, index: number): LeaderboardEntr
   return {
     profile: { platform: 'github', username: row.github_username },
     score: row.score,
-    // The stored tier matches the stored roast, even if tier ranges change later.
+
     tier: tierById(row.tier_id) ?? tierForScore(row.score),
     roast: row.roast,
     rank: index + 1,
@@ -23,8 +23,6 @@ export async function getLeaderboard(
   pool: pg.Pool,
   { limit }: { limit: number },
 ): Promise<LeaderboardEntry[]> {
-  // Pick each profile's latest score first, then drop unranked ones, so an older ranked score
-  // never stands in for a newer unranked one.
   const { rows } = await pool.query<LeaderboardRow>(
     `SELECT github_username, score, tier_id, roast
      FROM (

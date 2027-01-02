@@ -141,7 +141,6 @@ export function createGitHubRequest(accessToken: string, options: GitHubClientOp
       throw new Error('GitHub GraphQL response is missing data')
     }
 
-    // A successful page can spend the final point. Delay the next page if needed.
     nextAllowedAt =
       reset ?? (response.headers.get('x-ratelimit-remaining') === '0' ? now() + SECONDARY_LIMIT_WAIT_MS : 0)
     return payload.data

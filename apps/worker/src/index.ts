@@ -12,7 +12,7 @@ const env = loadWorkerEnv()
 const jevSettings = requireJevKey(loadJevSettings())
 const pool = new pg.Pool({ connectionString: env.databaseUrl })
 pool.on('error', () => console.error('Worker database connection error'))
-// Profiles are scanned by username with the server's own token; nobody signs in.
+
 const processScan = createScanProcessor(
   pool,
   async () => env.githubToken,
@@ -89,8 +89,6 @@ async function reconcileFailedScans() {
   }
 }
 
-// A terminal queue failure (for example, a repeatedly stalled job) can happen
-// outside the processor. Reconcile after a temporary Postgres outage as well.
 let reconciliation: Promise<void> | undefined
 function syncFailures() {
   if (shuttingDown || reconciliation) return

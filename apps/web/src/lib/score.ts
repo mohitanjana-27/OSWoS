@@ -40,9 +40,6 @@ function hash(str: string): number {
   return h >>> 0
 }
 
-/**
- * MOCK scorer for non-GitHub profiles until real scoring exists for them.
- */
 export async function getScore(profile: Profile): Promise<ScoreResult> {
   await new Promise((r) => setTimeout(r, 1000))
   const h = hash(`${profile.platform}:${profile.username.toLowerCase()}`)

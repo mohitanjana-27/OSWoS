@@ -5,7 +5,6 @@ import type { Env } from './env.js'
 export const GITHUB_OAUTH_SCOPES = ['read:user', 'user:email'] as const
 
 function githubIdAsNumber(value: unknown): number | null {
-  // PostgreSQL returns bigint columns as strings.
   const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null
 }
@@ -45,8 +44,7 @@ export function createAuthOptions(pool: pg.Pool | undefined, env: Env): BetterAu
         if (id === null || typeof login !== 'string' || !login || !context.request) {
           return { error: 'invalid_github_profile' }
         }
-        // Better Auth filters input:false fields out of OAuth profile mappings.
-        // Carry the verified profile forward only within this callback request.
+
         githubProfiles.set(context.request, { id, login })
       },
     },

@@ -1,6 +1,3 @@
--- Better Auth core tables + GitHub identity fields on "user".
--- Column names match better-auth's default PostgreSQL/Kysely schema.
-
 CREATE TABLE "user" (
   "id" text PRIMARY KEY NOT NULL,
   "name" text NOT NULL,

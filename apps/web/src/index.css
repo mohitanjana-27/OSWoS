@@ -49,7 +49,6 @@ body {
   image-rendering: pixelated;
 }
 
-/* Two-frame sprite sheet: frame A on the left half, frame B on the right. */
 .sprite {
   display: block;
   background-repeat: no-repeat;
@@ -85,7 +84,6 @@ body {
   }
 }
 
-/* Gallery wall: wallpaper made of the Point Blank "<. >" mark, lit behind the frame. */
 .wall {
   position: relative;
   isolation: isolate;
@@ -136,7 +134,6 @@ body {
   }
 }
 
-/* Gallery visitors: walk in, stop to look up at the wall, walk on. */
 .visitors {
   position: absolute;
   right: 0;
@@ -152,11 +149,10 @@ body {
   left: -10%;
   width: 80px;
   height: 120px;
-  /* Move one footfall at a time, in step with the walking frames, so nobody slides. */
+
   animation: stroll var(--d) steps(var(--n)) var(--delay) infinite;
 }
 
-/* A shadow on the floor under the feet. */
 .visitor::before {
   position: absolute;
   right: 10%;
@@ -175,7 +171,6 @@ body {
   height: 96px;
 }
 
-/* Narrow screens get a smaller crowd. */
 @media (max-width: 639px) {
   .visitor:nth-child(n + 4) {
     display: none;
@@ -248,7 +243,7 @@ body {
   45% {
     background-position: 75% 0;
   }
-  /* A glance back over the shoulder at you. */
+
   80% {
     background-position: 100% 0;
   }
@@ -272,7 +267,6 @@ body {
   }
 }
 
-/* Loading screen: a spotlight roams a dark room, finds the frame, then moves on. */
 .spot {
   container-type: size;
   overflow: hidden;
@@ -288,7 +282,6 @@ body {
   opacity: 0.22;
 }
 
-/* A black sheet twice the room's size with a hole in its middle; moving the sheet moves the light. */
 .spot-light {
   --r: clamp(130px, 36cqmin, 230px);
   position: absolute;
@@ -302,7 +295,7 @@ body {
     rgb(0 0 0 / 0.55) calc(var(--r) * 0.82) var(--r),
     #000 var(--r)
   );
-  /* --tx / --ty are the searched profile's frame; the middle of the room when there is none. */
+
   transform: translate(calc(var(--tx, 50cqw) - 100cqw), calc(var(--ty, 50cqh) - 100cqh));
   animation: spot-search 7s ease-in-out infinite;
 }
@@ -338,7 +331,6 @@ body {
   }
 }
 
-/* Buttons: chunky pixel bevel, a blinking fill and menu cursors on hover, a press on click. */
 .btn-8 {
   --btn: var(--color-neon);
   --btn-dark: var(--color-moss);
@@ -412,7 +404,6 @@ body {
   animation-direction: reverse;
 }
 
-/* Nameplate under the hero frame. */
 .plate-8 {
   position: relative;
   z-index: 1;
@@ -425,7 +416,6 @@ body {
     0 4px 0 var(--color-moss);
 }
 
-/* Text field: same pixel border as the buttons, lights up white while typing. */
 .input-8 {
   display: flex;
   align-items: center;

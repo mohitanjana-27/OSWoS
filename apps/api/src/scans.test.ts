@@ -51,7 +51,6 @@ it(
       await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $1, $2)', [id, `${id}@example.test`])
     }
 
-    // Scans hang off profiles. Give each fixture a profile whose handle equals its id.
     await pool.query(
       'INSERT INTO profiles (id, github_username) SELECT id, COALESCE("githubUsername", id) FROM "user" ON CONFLICT DO NOTHING',
     )

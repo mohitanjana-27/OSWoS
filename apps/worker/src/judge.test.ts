@@ -117,7 +117,6 @@ describe('buildJudgeState', () => {
           comment('passerby', '+1', 'NONE'),
         ],
         reviews: [
-          // A reviewer who approves speaks for the project, whatever their listed role.
           {
             ...comment('reviewer', 'Looks good, one nit', 'CONTRIBUTOR', 'User'),
             state: 'APPROVED',
@@ -260,7 +259,6 @@ describe('judgePullRequests', () => {
     assert.equal(calls.length, 1)
     assert.equal(changed.fresh.length, 1)
 
-    // A different model or question set is asked again too.
     await judgePullRequests([pr], options(client, new Map([['PR_1', { ...stored, model: 'jev-1.14.0' }]])))
     assert.equal(calls.length, 2)
   })
@@ -294,7 +292,6 @@ describe('judgePullRequests', () => {
   it('stops asking once the token budget is spent', async () => {
     const prs = Array.from({ length: 4 }, (_, i) => makePr({ githubId: `PR_${i}` }))
 
-    // The budget fits one request's estimate, but Jev reports far more tokens used, so nothing else is sent.
     const costly = fakeClient(() => answers, 1_000_000)
     const run = await judgePullRequests(prs, {
       ...options(costly.client, undefined, 100_000),

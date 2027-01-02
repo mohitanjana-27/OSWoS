@@ -13,7 +13,6 @@ export const TIER_ART: Record<string, { sheet: string; tagline: string; color?: 
   'actual-dev': { sheet: actualDev, tagline: 'Fine. You can code.', color: '#37ff00' },
 }
 
-/** The theme's colour for a tier: a couple are brightened to read on black. */
 export function tierColor(tier: Tier): string {
   return TIER_ART[tier.id]?.color ?? tier.color
 }

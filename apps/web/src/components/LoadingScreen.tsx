@@ -2,11 +2,6 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import GalleryWall from './GalleryWall'
 import Visitors from './Visitors'
 
-/**
- * A dark gallery, its wall crowded with frames. A spotlight sweeps around and settles on the
- * frame of the profile being searched, when `username` is given. Visitors wander through the beam.
- * `fullscreen` covers the page; otherwise it fills its parent's width.
- */
 export default function LoadingScreen({
   label,
   username,
@@ -21,7 +16,6 @@ export default function LoadingScreen({
   const room = useRef<HTMLDivElement>(null)
   const target = useRef<HTMLLIElement>(null)
 
-  // Tell the spotlight where the searched profile's frame hangs.
   useLayoutEffect(() => {
     const el = room.current
     if (!el) return

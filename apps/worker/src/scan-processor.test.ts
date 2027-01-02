@@ -162,7 +162,7 @@ it(
       assert.equal(scores[0].pr_count, 1)
       assert.ok(scores[0].score >= 0 && scores[0].score <= 100)
       assert.equal(scores[0].scoring_version, SCORING_VERSION)
-      // One open PR is not enough evidence to rank the profile.
+
       assert.equal(scores[0].ranked, false)
       assert.equal(calls, 2)
     })
@@ -176,7 +176,7 @@ it(
             githubResponse([
               {
                 ...pr,
-                // Later steps expect the title from the first step.
+
                 title: 'Updated title',
                 author: { login: 'worker-test-user' },
                 isDraft: false,
@@ -238,7 +238,7 @@ it(
          WHERE user_id = $1 ORDER BY created_at DESC, scan_id DESC`,
         [actor],
       )
-      // The latest score comes back exactly as the scan computed it. Older scores stay untouched.
+
       assert.deepEqual(after[0], {
         scan_id: job.scanId,
         score: before[0].score,
@@ -253,7 +253,6 @@ it(
       }
       assert.deepEqual(await rescoreLatestScans(pool), { outdated: 0, updated: 0 })
 
-      // A stored PR in a small repo the user runs is left out when re-scoring.
       await pool.query(
         `INSERT INTO pull_requests (
            user_id, github_id, repository, number, title, url, state, additions, deletions, changed_files,
@@ -468,12 +467,10 @@ it(
           assert.equal(score.metrics.judge?.judgedPrs, 1)
           assert.equal(await tokensUsedToday(pool), 1200)
 
-          // The same PR is not asked about again.
           job = await reserve()
           assert.equal(await scanWith(client)(job), 'done')
           assert.equal(asks, 1)
 
-          // Turning judging off re-scores from storage without asking Jev; turning it back on uses stored answers.
           assert.deepEqual(await rescoreLatestScans(pool, { mode: 'off', model: '' }), {
             outdated: 1,
             updated: 1,
@@ -485,13 +482,11 @@ it(
           assert.equal((await latestScore(job.scanId)).metrics.judge?.judgedPrs, 1)
           assert.equal(asks, 1)
 
-          // Re-judging asks only about PRs without current answers.
           await pool.query('DELETE FROM pr_judgments')
           const rejudged = await rejudgeLatestScans(pool, settings, client)
           assert.deepEqual(rejudged, { profiles: 1, judged: 1, failed: 0, skipped: 0, updated: 1 })
           assert.equal(asks, 2)
 
-          // When Jev fails, the scan still finishes, scored by the rules.
           await pool.query('DELETE FROM pr_judgments')
           job = await reserve()
           const down: JevClient = {
